@@ -1,0 +1,517 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/format.dart';
+import '../../core/theme.dart';
+import '../../data/catalog_repo.dart';
+import '../../data/models.dart';
+import '../../state/app_state.dart';
+import '../widgets.dart';
+import 'product_screen.dart';
+
+/// Add or edit a product. Category is required; brand is optional.
+class ProductFormScreen extends StatefulWidget {
+  const ProductFormScreen({super.key, this.product, this.replacing});
+
+  /// The product to edit, or null for a new one.
+  final Product? product;
+
+  /// A product set up wrongly. The new one takes its place and its code.
+  final Product? replacing;
+
+  @override
+  State<ProductFormScreen> createState() => _ProductFormScreenState();
+}
+
+class _ProductFormScreenState extends State<ProductFormScreen> {
+  late final Product? p = widget.product;
+  late final Product? _from = widget.product ?? widget.replacing;
+  late final _code = TextEditingController(text: _from?.code ?? '');
+  late final _name = TextEditingController(text: _from?.name ?? '');
+  late final _weight = TextEditingController(text: p?.sackWeightG == null ? '50' : '${p!.sackWeightG! / 1000}');
+  late final _cost = TextEditingController(text: p == null ? '' : money(p!.packCostC ?? p!.costC).replaceAll(',', ''));
+  late final _price = TextEditingController(text: p == null ? '' : money(p!.priceC).replaceAll(',', ''));
+  late final _kilo = TextEditingController(text: p?.kiloPriceC == null ? '' : money(p!.kiloPriceC!).replaceAll(',', ''));
+  late final _reorder = TextEditingController(text: _plain((p?.reorderLevel ?? 0) / (p != null && p!.hasPacks ? p!.bigSize : 1)));
+
+  // Boxes and strips.
+  late bool _packs = p?.hasPacks ?? false;
+  late final _strip = TextEditingController(text: '${p?.stripSize ?? ''}');
+  late final _perBox = TextEditingController(text: p?.boxSize == null ? '' : '${p!.boxSize! ~/ (p!.stripSize ?? 1)}');
+  late final _stripPrice = TextEditingController(text: p?.stripPriceC == null ? '' : money(p!.stripPriceC!).replaceAll(',', ''));
+  late final _boxPrice = TextEditingController(text: p?.boxPriceC == null ? '' : money(p!.boxPriceC!).replaceAll(',', ''));
+  final _stockBoxes = TextEditingController(text: '0');
+  final _stockStrips = TextEditingController(text: '0');
+
+  bool get _hasPacks => _unit == 'piece' && _packs;
+  int? get _stripSize => _hasPacks ? _count(_strip) : null;
+
+  /// Typed as strips in a box when there are strips, otherwise as pieces in a box.
+  int? get _boxSize {
+    final n = _hasPacks ? _count(_perBox) : null;
+    return n == null ? null : n * (_stripSize ?? 1);
+  }
+
+  int get _bigSize => _boxSize ?? _stripSize ?? 1;
+  String get _bigPack => _boxSize != null || _stripSize == null ? 'box' : 'strip';
+
+  /// Reorder alert in stock units. With packs it is typed in boxes, and 1.5 boxes is fine.
+  int get _reorderUnits => ((double.tryParse(_reorder.text.replaceAll(',', '')) ?? 0) * _bigSize).round();
+
+  static int? _count(TextEditingController c) {
+    final n = parseInt(c.text);
+    return n == null || n <= 0 ? null : n;
+  }
+
+  /// 2.0 as "2", and 0.25 as "0.25".
+  static String _plain(num n) => n.toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), '');
+
+  final _stock = TextEditingController(text: '0');
+  final _openKg = TextEditingController(text: '0');
+  final _newBrand = TextEditingController();
+  late String? _categoryId = _from?.categoryId;
+  late String? _brandId = _from?.brandId;
+  late String? _animal = _from?.animal;
+  late String _unit = p?.unit ?? (widget.replacing?.isSack == true ? 'piece' : 'sack');
+
+  /// Has sales or losses, so Sack or Piece is fixed. Null while checking.
+  bool? _locked;
+
+  /// Stock is typed for a new product, and again after changing Sack or Piece.
+  bool get _asksStock => p == null || _unit != p!.unit;
+  late bool _byKilo = p?.soldByKilo ?? true;
+  late bool _active = p?.active ?? true;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (p != null) {
+      context.read<AppState>().catalog.hasRecords(p!.id).then((v) {
+        if (mounted) setState(() => _locked = v);
+      });
+    }
+    if (_from == null) {
+      context.read<AppState>().catalog.nextCode().then((c) {
+        if (mounted && _code.text.isEmpty) setState(() => _code.text = c);
+      });
+    }
+  }
+
+  ProductInput? _input() {
+    if (_categoryId == null) {
+      showProblem(context, 'Pick a category. Every product needs one.');
+      return null;
+    }
+    final cost = parseMoney(_cost.text);
+    final price = parseMoney(_price.text);
+    if (cost == null || price == null) {
+      showProblem(context, 'Type the cost and the price.');
+      return null;
+    }
+    if (_hasPacks && _boxSize == null && _stripSize == null) {
+      showProblem(context, 'Add how many pieces are in a strip or a box, or turn off boxes and strips.');
+      return null;
+    }
+    return ProductInput(
+      id: p?.id,
+      code: _code.text,
+      name: _name.text,
+      categoryId: _categoryId!,
+      brandId: _brandId,
+      animal: _animal,
+      unit: _unit,
+      sackWeightG: _unit == 'sack' ? parseKgToGrams(_weight.text) : null,
+      costC: _hasPacks ? (cost / _bigSize).round() : cost,
+      priceC: price,
+      soldByKilo: _unit == 'sack' && _byKilo,
+      kiloPriceC: _unit == 'sack' && _byKilo ? parseMoney(_kilo.text) : null,
+      reorderLevel: _reorderUnits,
+      active: _active,
+      initialUnits: _asksStock
+          ? (parseInt(_stock.text) ?? 0) +
+              (_boxSize == null ? 0 : (_count(_stockBoxes) ?? 0) * _boxSize!) +
+              (_stripSize == null ? 0 : (_count(_stockStrips) ?? 0) * _stripSize!)
+          : 0,
+      stripSize: _stripSize,
+      boxSize: _boxSize,
+      packCostC: _hasPacks ? cost : null,
+      stripPriceC: _stripSize == null ? null : parseMoney(_stripPrice.text),
+      boxPriceC: _boxSize == null ? null : parseMoney(_boxPrice.text),
+      initialGrams: _asksStock && _unit == 'sack' ? (parseKgToGrams(_openKg.text) ?? 0) : 0,
+    );
+  }
+
+  /// The pop-up for a name that is already in the app. True means save it anyway.
+  Future<bool> _sameName(Product other) async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('This product already exists'),
+        content: Text('${other.name}${other.brandName == null ? '' : ' (${other.brandName})'} is already in the app. '
+            'Its code is ${other.code}, with ${stockText(other)} in stock.${other.active ? '' : ' It is hidden from selling.'}\n\n'
+            'To add a delivery, open it and tap Restock. ${p == null ? 'Add' : 'Use the name'} again only if it is a different product, such as another sack size.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'save'), child: Text(p == null ? 'Add it anyway' : 'Save anyway')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'open'), child: const Text('Open that product')),
+        ],
+      ),
+    );
+    if (!mounted) return false;
+    if (choice == 'open') Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ProductScreen(productId: other.id)));
+    return choice == 'save';
+  }
+
+  Future<void> _save() async {
+    final s = context.read<AppState>();
+    final input = _input();
+    if (input == null) return;
+    final badPrice = [if (_stripSize != null) _stripPrice, if (_boxSize != null) _boxPrice].any((c) => c.text.trim().isNotEmpty && parseMoney(c.text) == null);
+    final problem = badPrice ? 'Type the strip and box prices as numbers, or leave them blank.' : input.problem();
+    if (problem != null) {
+      showProblem(context, problem);
+      return;
+    }
+    final code = input.code;
+    final clash = await s.catalog.productByCode(code);
+    if (!mounted) return;
+    if (clash != null && clash.id != _from?.id) {
+      showProblem(context, 'Code $code is already used by ${clash.name}.');
+      return;
+    }
+    final from = _from;
+    final otherUnit = p != null && _unit != p!.unit;
+    if ((otherUnit || widget.replacing != null) && s.openSales.any((x) => x.lines.any((l) => l.product.id == from!.id))) {
+      showProblem(context, 'This product is in an open sale. Finish or clear that sale first.');
+      return;
+    }
+    if (from == null || nameKey(from.name) != nameKey(input.name)) {
+      final other = await s.catalog.sameName(input.name, exceptId: from?.id);
+      if (!mounted) return;
+      if (other != null && !await _sameName(other)) return;
+      if (!mounted) return;
+    }
+    if (_unit == 'piece' && (p == null || otherUnit || _categoryId != p!.categoryId)) {
+      final feed = (await s.catalog.categories(includeHidden: true)).any((c) => c.id == _categoryId && c.soldBy == 'sack');
+      if (!mounted) return;
+      if (feed) {
+        final yes = await confirm(context,
+            title: 'Sold by the piece?', body: 'Feeds are usually sold by the sack or kilo. Is Piece right for ${input.name.trim()}?', yes: 'Yes, by the piece');
+        if (!yes || !mounted) return;
+      }
+    }
+    setState(() {
+      _busy = true;
+    });
+    try {
+      if (_newBrand.text.trim().isNotEmpty) {
+        final id = await s.catalog.brandByName(_newBrand.text);
+        _brandId = id;
+      }
+      final toSave = _input() ?? input;
+      final old = widget.replacing;
+      final id =
+          old == null ? await s.catalog.saveProduct(toSave, userId: s.user!.id) : await s.catalog.replaceProduct(old.id, toSave, userId: s.user!.id);
+      await s.changed();
+      if (!mounted) return;
+      toast(context, 'Product ${old != null ? 'replaced' : (p == null ? 'added' : 'saved')} successfully');
+      final nav = Navigator.of(context);
+      nav.pop();
+      // Under this form is the old product's page. Show the new one there instead.
+      if (old != null) nav.pushReplacement(MaterialPageRoute(builder: (_) => ProductScreen(productId: id)));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      showProblem(context, 'Could not save. ${plainError(e)}');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final typedCost = parseMoney(_cost.text) ?? 0;
+    final cost = _hasPacks ? (typedCost / _bigSize).round() : typedCost;
+    final price = parseMoney(_price.text) ?? 0;
+    final weight = parseKgToGrams(_weight.text) ?? 0;
+    final costKg = weight > 0 ? (cost * 1000 / weight).round() : 0;
+    final kiloPrice = parseMoney(_kilo.text) ?? 0;
+    final priceLow = _price.text.isNotEmpty && price < cost;
+    // A pack price field: blank means it is not sold that way.
+    String? packError(TextEditingController c, int? size) {
+      final v = parseMoney(c.text);
+      if (size == null || c.text.trim().isEmpty) return null;
+      if (v == null) return 'Type a price';
+      final costs = (typedCost * size / _bigSize).round();
+      return v < costs ? 'Below its cost (${peso(costs)})' : null;
+    }
+
+    String? packProfit(TextEditingController c, int? size) {
+      final v = parseMoney(c.text);
+      if (size == null) return null;
+      if (v == null) return 'Blank: not sold this way';
+      return 'Profit ${peso(v - (typedCost * size / _bigSize).round())}';
+    }
+
+    Widget number(TextEditingController c, String label, {String? helper, String? error, bool decimal = false}) => Expanded(
+          child: TextField(
+            controller: c,
+            keyboardType: TextInputType.numberWithOptions(decimal: decimal),
+            style: mono,
+            decoration: deco(label, helper: helper, error: error),
+            onChanged: (_) => setState(() {}),
+          ),
+        );
+    final kiloLow = _unit == 'sack' && _byKilo && _kilo.text.isNotEmpty && kiloPrice < costKg;
+
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.replacing != null ? 'Replace product' : (p == null ? 'Add product' : 'Edit product')), backgroundColor: C.surface),
+      body: SafeArea(
+        child: DataView<(List<Category>, List<Brand>)>(
+          load: () async => (await s.catalog.categories(), await s.catalog.brands()),
+          builder: (context, data) {
+            final (cats, brands) = data;
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: ListView(padding: const EdgeInsets.all(20), children: [
+                  if (widget.replacing != null) ...[
+                    Panel(
+                      color: C.infoBg,
+                      child: Text('This takes the place of ${widget.replacing!.name}. The old one is hidden when you save, and its past sales stay. '
+                          'Type the prices and count the stock again.'),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  Row(children: [
+                    SizedBox(width: 160, child: TextField(controller: _code, style: mono, decoration: deco('Code'))),
+                    const SizedBox(width: 12),
+                    Expanded(child: TextField(controller: _name, decoration: deco('Product name'))),
+                  ]),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: cats.any((c) => c.id == _categoryId) ? _categoryId : null,
+                    decoration: deco('Category (required)'),
+                    items: [for (final c in cats) DropdownMenuItem(value: c.id, child: Text(c.name))],
+                    onChanged: (v) => setState(() {
+                      _categoryId = v;
+                      final cat = cats.where((c) => c.id == v).toList();
+                      if (p == null && cat.isNotEmpty) _unit = cat.first.soldBy == 'piece' ? 'piece' : 'sack';
+                    }),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String?>(
+                        initialValue: brands.any((b) => b.id == _brandId) ? _brandId : null,
+                        decoration: deco('Brand'),
+                        items: [
+                          const DropdownMenuItem<String?>(value: null, child: Text('No brand')),
+                          for (final b in brands) DropdownMenuItem<String?>(value: b.id, child: Text(b.name)),
+                        ],
+                        onChanged: (v) => setState(() => _brandId = v),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: TextField(controller: _newBrand, decoration: deco('Or a new brand', helper: 'Typed here, it is added to the brand list.'))),
+                  ]),
+                  const SizedBox(height: 12),
+                  const Text('Animal', style: TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    ChoiceChip(label: const Text('None'), selected: _animal == null, onSelected: (_) => setState(() => _animal = null)),
+                    for (final a in animals)
+                      ChoiceChip(label: Text(animalLabel(a)), selected: _animal == a, selectedColor: C.blush, onSelected: (_) => setState(() => _animal = a)),
+                  ]),
+                  const SizedBox(height: 16),
+                  const Text('Sold as', style: TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 6),
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'sack', label: Text('Sack'), icon: Icon(Icons.inventory_2_outlined)),
+                      ButtonSegment(value: 'piece', label: Text('Piece'), icon: Icon(Icons.category_outlined)),
+                    ],
+                    selected: {_unit},
+                    onSelectionChanged: p == null || _locked == false ? (v) => setState(() => _unit = v.first) : null,
+                  ),
+                  if (_locked == true) ...[
+                    const SizedBox(height: 4),
+                    Row(children: [
+                      const Expanded(
+                        child: Text('It has sales or losses, so this cannot change here.', style: TextStyle(fontSize: 13, color: C.text2)),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ProductFormScreen(replacing: p))),
+                        child: const Text('Replace this product'),
+                      ),
+                    ]),
+                  ],
+                  if (p != null && _asksStock)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: Text('Check the cost and price, and type the stock again. The old count is cleared.',
+                          style: TextStyle(fontWeight: FontWeight.w600, color: C.warn)),
+                    ),
+                  const SizedBox(height: 12),
+                  if (_unit == 'piece') ...[
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Comes in boxes or strips'),
+                      subtitle: const Text('For medicine and vitamins. The app turns boxes and strips (banig) into pieces.'),
+                      value: _packs,
+                      onChanged: (v) => setState(() => _packs = v),
+                    ),
+                    if (_packs) ...[
+                      const SizedBox(height: 8),
+                      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        number(_strip, 'Pieces in a strip', helper: 'Leave blank if it has no strips'),
+                        const SizedBox(width: 12),
+                        number(_perBox, _stripSize == null ? 'Pieces in a box' : 'Strips in a box',
+                            helper: _boxSize == null ? 'Leave blank if it has no box' : '${count(_boxSize!)} pieces in a box'),
+                      ]),
+                      const SizedBox(height: 12),
+                    ],
+                  ],
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    if (_unit == 'sack') ...[
+                      Expanded(
+                        child: TextField(
+                          controller: _weight,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          style: mono,
+                          decoration: deco('Sack weight (kg)'),
+                          onChanged: (_) => setState(() {}),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    Expanded(
+                      child: TextField(
+                        controller: _cost,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        style: mono,
+                        decoration: deco(_unit == 'sack' ? 'Cost per sack' : (_hasPacks ? 'Cost per $_bigPack' : 'Cost per piece'),
+                            helper: _unit == 'sack' && costKg > 0 ? '${peso(costKg)} a kilo' : (_hasPacks && cost > 0 ? '${peso(cost)} a piece' : null)),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextField(
+                        controller: _price,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        style: mono,
+                        decoration: deco(_unit == 'sack' ? 'Sack price' : (_hasPacks ? 'Price per piece' : 'Price'),
+                            error: priceLow ? 'Below cost' : null, helper: price > cost ? 'Profit ${peso(price - cost)}' : null),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                  ]),
+                  if (_hasPacks && (_stripSize != null || _boxSize != null)) ...[
+                    const SizedBox(height: 12),
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      if (_stripSize != null)
+                        number(_stripPrice, 'Price per strip',
+                            decimal: true, helper: packProfit(_stripPrice, _stripSize), error: packError(_stripPrice, _stripSize)),
+                      if (_stripSize != null && _boxSize != null) const SizedBox(width: 12),
+                      if (_boxSize != null)
+                        number(_boxPrice, 'Price per box', decimal: true, helper: packProfit(_boxPrice, _boxSize), error: packError(_boxPrice, _boxSize)),
+                    ]),
+                  ],
+                  if (_unit == 'sack') ...[
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Also sold by the kilo'),
+                      subtitle: const Text('Opened sacks are sold loose at a price per kilo.'),
+                      value: _byKilo,
+                      onChanged: (v) => setState(() => _byKilo = v),
+                    ),
+                    if (_byKilo)
+                      TextField(
+                        controller: _kilo,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        style: mono,
+                        decoration: deco('Price per kilo',
+                            error: kiloLow ? 'Below the cost per kilo (${peso(costKg)})' : null,
+                            helper: kiloPrice > costKg && costKg > 0 ? 'Profit ${peso(kiloPrice - costKg)} a kilo' : null),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                  ],
+                  const SizedBox(height: 12),
+                  if (_asksStock && _hasPacks && (_stripSize != null || _boxSize != null)) ...[
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      if (_boxSize != null) ...[number(_stockBoxes, 'Boxes in stock now'), const SizedBox(width: 12)],
+                      if (_stripSize != null) ...[number(_stockStrips, 'Loose strips now'), const SizedBox(width: 12)],
+                      number(_stock, 'Loose pieces now'),
+                    ]),
+                    const SizedBox(height: 12),
+                  ],
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _reorder,
+                        keyboardType: TextInputType.numberWithOptions(decimal: _hasPacks),
+                        style: mono,
+                        decoration: deco('Reorder alert at',
+                            helper: _unit == 'sack'
+                                ? 'Sacks left'
+                                : _hasPacks && _bigSize > 1
+                                    ? '${_bigPack == 'box' ? 'Boxes' : 'Strips'} left (${count(_reorderUnits)} pieces)'
+                                    : 'Pieces left'),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                    if (_asksStock && !(_hasPacks && _bigSize > 1)) ...[
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextField(
+                          controller: _stock,
+                          keyboardType: TextInputType.number,
+                          style: mono,
+                          decoration: deco(_unit == 'sack' ? 'Sacks in stock now' : 'Pieces in stock now'),
+                        ),
+                      ),
+                      if (_unit == 'sack') ...[
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: _openKg,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            style: mono,
+                            decoration: deco('Open kilos now'),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ]),
+                  if (p != null)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Show in Sell and Inventory'),
+                      subtitle: const Text('Turn off to hide a product you no longer carry. Its history is kept.'),
+                      value: _active,
+                      onChanged: (v) => setState(() => _active = v),
+                    ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: _busy ? null : _save,
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                    child: Text(p == null ? 'Add product' : 'Save changes'),
+                  ),
+                  if (p != null)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text('New prices apply from the next sale. Past sales keep their own price.',
+                          textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: C.text2)),
+                    ),
+                ]),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
