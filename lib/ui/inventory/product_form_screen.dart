@@ -8,6 +8,7 @@ import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../widgets.dart';
 import 'product_screen.dart';
+import 'waiting_cost_screen.dart';
 
 /// Add or edit a product. Category is required; brand is optional.
 class ProductFormScreen extends StatefulWidget {
@@ -29,33 +30,31 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   late final _code = TextEditingController(text: _from?.code ?? '');
   late final _name = TextEditingController(text: _from?.name ?? '');
   late final _weight = TextEditingController(text: p?.sackWeightG == null ? '50' : '${p!.sackWeightG! / 1000}');
-  late final _cost = TextEditingController(text: p == null ? '' : money(p!.packCostC ?? p!.costC).replaceAll(',', ''));
+  late final _cost = TextEditingController(text: p == null || p!.noCost ? '' : money(p!.packCostC ?? p!.costC).replaceAll(',', ''));
   late final _price = TextEditingController(text: p == null ? '' : money(p!.priceC).replaceAll(',', ''));
   late final _kilo = TextEditingController(text: p?.kiloPriceC == null ? '' : money(p!.kiloPriceC!).replaceAll(',', ''));
-  late final _reorder = TextEditingController(text: _plain((p?.reorderLevel ?? 0) / (p != null && p!.hasPacks ? p!.bigSize : 1)));
+  late final _reorder = TextEditingController(text: (p?.reorderLevel ?? 0) == 0 ? '' : _plain(p!.reorderLevel / p!.bigSize));
 
-  // Boxes and strips.
-  late bool _packs = p?.hasPacks ?? false;
-  late final _strip = TextEditingController(text: '${p?.stripSize ?? ''}');
-  late final _perBox = TextEditingController(text: p?.boxSize == null ? '' : '${p!.boxSize! ~/ (p!.stripSize ?? 1)}');
-  late final _stripPrice = TextEditingController(text: p?.stripPriceC == null ? '' : money(p!.stripPriceC!).replaceAll(',', ''));
+  // Pieces in a box and the price of one, always shown together. For ml, the box is a bottle.
+  late final _perBox = TextEditingController(text: '${p?.boxSize ?? ''}');
   late final _boxPrice = TextEditingController(text: p?.boxPriceC == null ? '' : money(p!.boxPriceC!).replaceAll(',', ''));
   final _stockBoxes = TextEditingController(text: '0');
-  final _stockStrips = TextEditingController(text: '0');
 
-  bool get _hasPacks => _unit == 'piece' && _packs;
-  int? get _stripSize => _hasPacks ? _count(_strip) : null;
+  /// The cost typed is for a whole box or bottle, not for one piece.
+  late bool _costIsBox = p == null || p!.noCost || p!.packCostC != null;
 
-  /// Typed as strips in a box when there are strips, otherwise as pieces in a box.
-  int? get _boxSize {
-    final n = _hasPacks ? _count(_perBox) : null;
-    return n == null ? null : n * (_stripSize ?? 1);
-  }
+  bool get _isMl => _kind == 'ml';
+  String get _small => _isMl ? 'ml' : 'piece';
+  String get _smalls => _isMl ? 'ml' : 'pieces';
+  String get _big => _isMl ? 'bottle' : 'box';
+  int? get _boxSize => _unit == 'piece' ? _count(_perBox) : null;
+  bool get _hasPacks => _boxSize != null;
+  int get _bigSize => _boxSize ?? 1;
 
-  int get _bigSize => _boxSize ?? _stripSize ?? 1;
-  String get _bigPack => _boxSize != null || _stripSize == null ? 'box' : 'strip';
+  /// How many pieces the typed cost is for.
+  int get _costSize => _hasPacks && _costIsBox ? _bigSize : 1;
 
-  /// Reorder alert in stock units. With packs it is typed in boxes, and 1.5 boxes is fine.
+  /// Reorder alert in stock units. With boxes it is typed in boxes, and 1.5 boxes is fine.
   int get _reorderUnits => ((double.tryParse(_reorder.text.replaceAll(',', '')) ?? 0) * _bigSize).round();
 
   static int? _count(TextEditingController c) {
@@ -72,7 +71,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   late String? _categoryId = _from?.categoryId;
   late String? _brandId = _from?.brandId;
   late String? _animal = _from?.animal;
-  late String _unit = p?.unit ?? (widget.replacing?.isSack == true ? 'piece' : 'sack');
+  /// How it is sold: sack, piece or ml. Medicine by the ml is a piece in the database.
+  late String _kind = p != null ? (p!.isSack ? 'sack' : p!.smallUnit) : (widget.replacing?.isSack == true ? 'piece' : 'sack');
+  String get _unit => _kind == 'sack' ? 'sack' : 'piece';
 
   /// Has sales or losses, so Sack or Piece is fixed. Null while checking.
   bool? _locked;
@@ -82,6 +83,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   late bool _byKilo = p?.soldByKilo ?? true;
   late bool _active = p?.active ?? true;
   bool _busy = false;
+
+  /// With sales, a sack cannot become a piece or the other way. Piece and ml can swap.
+  bool _canPick(String kind) => p == null || _locked == false || (kind == 'sack') == p!.isSack;
 
   @override
   void initState() {
@@ -98,20 +102,39 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     }
   }
 
+  /// A blank cost, or 0, means it is not known yet.
+  bool get _noCost => _cost.text.trim().isEmpty || parseMoney(_cost.text) == 0;
+
   ProductInput? _input() {
     if (_categoryId == null) {
       showProblem(context, 'Pick a category. Every product needs one.');
       return null;
     }
-    final cost = parseMoney(_cost.text);
+    final cost = _noCost ? 0 : parseMoney(_cost.text);
     final price = parseMoney(_price.text);
     if (cost == null || price == null) {
-      showProblem(context, 'Type the cost and the price.');
+      showProblem(context, price == null ? 'Type the price.' : 'Type the cost as a number, or leave it blank if you do not know it yet.');
       return null;
     }
-    if (_hasPacks && _boxSize == null && _stripSize == null) {
-      showProblem(context, 'Add how many pieces are in a strip or a box, or turn off boxes and strips.');
-      return null;
+    // A box needs both its size and its price. A bottle may be sold by the ml only.
+    if (_unit == 'piece') {
+      final size = _perBox.text.trim(), boxPrice = _boxPrice.text.trim();
+      if (size.isNotEmpty && _boxSize == null) {
+        showProblem(context, 'Type how many $_smalls are in a $_big as a whole number.');
+        return null;
+      }
+      if (boxPrice.isNotEmpty && parseMoney(boxPrice) == null) {
+        showProblem(context, 'Type the price per $_big as a number.');
+        return null;
+      }
+      if (size.isEmpty && boxPrice.isNotEmpty) {
+        showProblem(context, 'You added a price per $_big. Add how many $_smalls are in a $_big too.');
+        return null;
+      }
+      if (!_isMl && size.isNotEmpty && boxPrice.isEmpty) {
+        showProblem(context, 'You added how many pieces are in a box. Add the price per box too, or clear both if it is never sold by the box.');
+        return null;
+      }
     }
     return ProductInput(
       id: p?.id,
@@ -122,21 +145,19 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       animal: _animal,
       unit: _unit,
       sackWeightG: _unit == 'sack' ? parseKgToGrams(_weight.text) : null,
-      costC: _hasPacks ? (cost / _bigSize).round() : cost,
+      costC: (cost / _costSize).round(),
+      noCost: _noCost,
       priceC: price,
       soldByKilo: _unit == 'sack' && _byKilo,
       kiloPriceC: _unit == 'sack' && _byKilo ? parseMoney(_kilo.text) : null,
       reorderLevel: _reorderUnits,
       active: _active,
       initialUnits: _asksStock
-          ? (parseInt(_stock.text) ?? 0) +
-              (_boxSize == null ? 0 : (_count(_stockBoxes) ?? 0) * _boxSize!) +
-              (_stripSize == null ? 0 : (_count(_stockStrips) ?? 0) * _stripSize!)
+          ? (parseInt(_stock.text) ?? 0) + (_hasPacks ? (_count(_stockBoxes) ?? 0) * _bigSize : 0)
           : 0,
-      stripSize: _stripSize,
+      measure: _isMl ? 'ml' : 'piece',
       boxSize: _boxSize,
-      packCostC: _hasPacks ? cost : null,
-      stripPriceC: _stripSize == null ? null : parseMoney(_stripPrice.text),
+      packCostC: _hasPacks && !_noCost ? cost * _bigSize ~/ _costSize : null,
       boxPriceC: _boxSize == null ? null : parseMoney(_boxPrice.text),
       initialGrams: _asksStock && _unit == 'sack' ? (parseKgToGrams(_openKg.text) ?? 0) : 0,
     );
@@ -168,8 +189,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     final s = context.read<AppState>();
     final input = _input();
     if (input == null) return;
-    final badPrice = [if (_stripSize != null) _stripPrice, if (_boxSize != null) _boxPrice].any((c) => c.text.trim().isNotEmpty && parseMoney(c.text) == null);
-    final problem = badPrice ? 'Type the strip and box prices as numbers, or leave them blank.' : input.problem();
+    final problem = input.problem();
     if (problem != null) {
       showProblem(context, problem);
       return;
@@ -193,7 +213,14 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       if (other != null && !await _sameName(other)) return;
       if (!mounted) return;
     }
-    if (_unit == 'piece' && (p == null || otherUnit || _categoryId != p!.categoryId)) {
+    if (input.noCost && p != null && !p!.noCost) {
+      final yes = await confirm(context,
+          title: 'Save without a cost?',
+          body: 'The cost of ${input.name.trim()} was ${peso(p!.packCostC ?? p!.costC)}. Without one, new sales are recorded but not counted as profit.',
+          yes: 'Save without a cost');
+      if (!yes || !mounted) return;
+    }
+    if (_kind == 'piece' && (p == null || otherUnit || _categoryId != p!.categoryId)) {
       final feed = (await s.catalog.categories(includeHidden: true)).any((c) => c.id == _categoryId && c.soldBy == 'sack');
       if (!mounted) return;
       if (feed) {
@@ -216,6 +243,10 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           old == null ? await s.catalog.saveProduct(toSave, userId: s.user!.id) : await s.catalog.replaceProduct(old.id, toSave, userId: s.user!.id);
       await s.changed();
       if (!mounted) return;
+      if (p != null && p!.noCost && !toSave.noCost) {
+        await offerPastSales(context, [p!.id]);
+        if (!mounted) return;
+      }
       toast(context, 'Product ${old != null ? 'replaced' : (p == null ? 'added' : 'saved')} successfully');
       final nav = Navigator.of(context);
       nav.pop();
@@ -232,28 +263,15 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final typedCost = parseMoney(_cost.text) ?? 0;
-    final cost = _hasPacks ? (typedCost / _bigSize).round() : typedCost;
+    final cost = (typedCost / _costSize).round();
+    final boxCost = _hasPacks ? (typedCost * _bigSize / _costSize).round() : 0;
+    final boxPrice = parseMoney(_boxPrice.text);
     final price = parseMoney(_price.text) ?? 0;
     final weight = parseKgToGrams(_weight.text) ?? 0;
     final costKg = weight > 0 ? (cost * 1000 / weight).round() : 0;
     final kiloPrice = parseMoney(_kilo.text) ?? 0;
+    final noCost = _noCost;
     final priceLow = _price.text.isNotEmpty && price < cost;
-    // A pack price field: blank means it is not sold that way.
-    String? packError(TextEditingController c, int? size) {
-      final v = parseMoney(c.text);
-      if (size == null || c.text.trim().isEmpty) return null;
-      if (v == null) return 'Type a price';
-      final costs = (typedCost * size / _bigSize).round();
-      return v < costs ? 'Below its cost (${peso(costs)})' : null;
-    }
-
-    String? packProfit(TextEditingController c, int? size) {
-      final v = parseMoney(c.text);
-      if (size == null) return null;
-      if (v == null) return 'Blank: not sold this way';
-      return 'Profit ${peso(v - (typedCost * size / _bigSize).round())}';
-    }
-
     Widget number(TextEditingController c, String label, {String? helper, String? error, bool decimal = false}) => Expanded(
           child: TextField(
             controller: c,
@@ -297,7 +315,10 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                     onChanged: (v) => setState(() {
                       _categoryId = v;
                       final cat = cats.where((c) => c.id == v).toList();
-                      if (p == null && cat.isNotEmpty) _unit = cat.first.soldBy == 'piece' ? 'piece' : 'sack';
+                      if (p == null && cat.isNotEmpty) {
+                        if (cat.first.soldBy != 'piece') _kind = 'sack';
+                        if (cat.first.soldBy == 'piece' && _kind == 'sack') _kind = 'piece';
+                      }
                     }),
                   ),
                   const SizedBox(height: 12),
@@ -328,18 +349,19 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                   const Text('Sold as', style: TextStyle(fontWeight: FontWeight.w600)),
                   const SizedBox(height: 6),
                   SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'sack', label: Text('Sack'), icon: Icon(Icons.inventory_2_outlined)),
-                      ButtonSegment(value: 'piece', label: Text('Piece'), icon: Icon(Icons.category_outlined)),
+                    segments: [
+                      ButtonSegment(value: 'sack', label: const Text('Sack'), icon: const Icon(Icons.inventory_2_outlined), enabled: _canPick('sack')),
+                      ButtonSegment(value: 'piece', label: const Text('Piece'), icon: const Icon(Icons.category_outlined), enabled: _canPick('piece')),
+                      ButtonSegment(value: 'ml', label: const Text('Ml'), icon: const Icon(Icons.water_drop_outlined), enabled: _canPick('ml')),
                     ],
-                    selected: {_unit},
-                    onSelectionChanged: p == null || _locked == false ? (v) => setState(() => _unit = v.first) : null,
+                    selected: {_kind},
+                    onSelectionChanged: (v) => setState(() => _kind = v.first),
                   ),
                   if (_locked == true) ...[
                     const SizedBox(height: 4),
                     Row(children: [
-                      const Expanded(
-                        child: Text('It has sales or losses, so this cannot change here.', style: TextStyle(fontSize: 13, color: C.text2)),
+                      Expanded(
+                        child: Text('It has sales or losses, so it cannot change ${_unit == 'sack' ? 'from' : 'to'} a sack here.', style: const TextStyle(fontSize: 13, color: C.text2)),
                       ),
                       TextButton(
                         onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ProductFormScreen(replacing: p))),
@@ -347,6 +369,12 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                       ),
                     ]),
                   ],
+                  if (p != null && !_asksStock && p!.smallUnit != _small)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text('The stock number stays ${p!.stockUnits}, now counted in $_smalls. After saving, use Correct the stock if that is not right.',
+                          style: const TextStyle(fontWeight: FontWeight.w600, color: C.warn)),
+                    ),
                   if (p != null && _asksStock)
                     const Padding(
                       padding: EdgeInsets.only(top: 6),
@@ -355,69 +383,64 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                     ),
                   const SizedBox(height: 12),
                   if (_unit == 'piece') ...[
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Comes in boxes or strips'),
-                      subtitle: const Text('For medicine and vitamins. The app turns boxes and strips (banig) into pieces.'),
-                      value: _packs,
-                      onChanged: (v) => setState(() => _packs = v),
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      number(_price, 'Price per $_small',
+                          decimal: true, error: priceLow ? 'Below cost' : null, helper: price > cost && !noCost ? 'Profit ${peso(price - cost)}' : null),
+                      const SizedBox(width: 12),
+                      number(_perBox, _isMl ? 'Ml in a bottle' : 'Pieces in a box'),
+                      const SizedBox(width: 12),
+                      number(_boxPrice, 'Price per $_big',
+                          decimal: true,
+                          error: _hasPacks && !noCost && boxPrice != null && boxPrice < boxCost ? 'Below its cost (${peso(boxCost)})' : null,
+                          helper: _hasPacks && !noCost && boxPrice != null ? 'Profit ${peso(boxPrice - boxCost)}' : null),
+                    ]),
+                    const SizedBox(height: 4),
+                    Text(
+                      _isMl
+                          ? 'Add the ml in a bottle so stock shows in bottles. Leave the bottle price blank if you never sell a whole bottle.'
+                          : _hasPacks && boxPrice != null && price > 0
+                              ? '$_bigSize pieces one by one is ${peso(price * _bigSize)}. A whole box is ${peso(boxPrice)}.'
+                              : 'Leave both box fields blank if it does not come in boxes.',
+                      style: const TextStyle(fontSize: 13, color: C.text2),
                     ),
-                    if (_packs) ...[
-                      const SizedBox(height: 8),
-                      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        number(_strip, 'Pieces in a strip', helper: 'Leave blank if it has no strips'),
-                        const SizedBox(width: 12),
-                        number(_perBox, _stripSize == null ? 'Pieces in a box' : 'Strips in a box',
-                            helper: _boxSize == null ? 'Leave blank if it has no box' : '${count(_boxSize!)} pieces in a box'),
-                      ]),
-                      const SizedBox(height: 12),
-                    ],
+                    const SizedBox(height: 12),
                   ],
                   Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     if (_unit == 'sack') ...[
-                      Expanded(
-                        child: TextField(
-                          controller: _weight,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          style: mono,
-                          decoration: deco('Sack weight (kg)'),
-                          onChanged: (_) => setState(() {}),
-                        ),
-                      ),
+                      number(_weight, 'Sack weight (kg)', decimal: true),
                       const SizedBox(width: 12),
                     ],
-                    Expanded(
-                      child: TextField(
-                        controller: _cost,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        style: mono,
-                        decoration: deco(_unit == 'sack' ? 'Cost per sack' : (_hasPacks ? 'Cost per $_bigPack' : 'Cost per piece'),
-                            helper: _unit == 'sack' && costKg > 0 ? '${peso(costKg)} a kilo' : (_hasPacks && cost > 0 ? '${peso(cost)} a piece' : null)),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                    ),
+                    number(_cost, _unit == 'sack' ? 'Cost per sack' : 'Cost per ${_costSize > 1 ? _big : _small}',
+                        decimal: true,
+                        helper: noCost
+                            ? 'Leave blank if not known yet'
+                            : _unit == 'sack' && costKg > 0
+                                ? '${peso(costKg)} a kilo'
+                                : (_hasPacks && cost > 0 ? '${peso(cost)} per $_small, ${peso(boxCost)} per $_big' : null)),
                     const SizedBox(width: 12),
-                    Expanded(
-                      child: TextField(
-                        controller: _price,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        style: mono,
-                        decoration: deco(_unit == 'sack' ? 'Sack price' : (_hasPacks ? 'Price per piece' : 'Price'),
-                            error: priceLow ? 'Below cost' : null, helper: price > cost ? 'Profit ${peso(price - cost)}' : null),
-                        onChanged: (_) => setState(() {}),
+                    if (_unit == 'sack')
+                      number(_price, 'Sack price',
+                          decimal: true, error: priceLow ? 'Below cost' : null, helper: price > cost && !noCost ? 'Profit ${peso(price - cost)}' : null)
+                    else
+                      Expanded(
+                        child: !_hasPacks
+                            ? const SizedBox.shrink()
+                            : Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                                const Text('This cost is for'),
+                                ChoiceChip(
+                                    label: Text('One $_big'), selected: _costIsBox, selectedColor: C.blush, onSelected: (_) => setState(() => _costIsBox = true)),
+                                ChoiceChip(
+                                    label: Text(_isMl ? 'One ml' : 'One piece'),
+                                    selected: !_costIsBox,
+                                    selectedColor: C.blush,
+                                    onSelected: (_) => setState(() => _costIsBox = false)),
+                              ]),
                       ),
-                    ),
                   ]),
-                  if (_hasPacks && (_stripSize != null || _boxSize != null)) ...[
-                    const SizedBox(height: 12),
-                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      if (_stripSize != null)
-                        number(_stripPrice, 'Price per strip',
-                            decimal: true, helper: packProfit(_stripPrice, _stripSize), error: packError(_stripPrice, _stripSize)),
-                      if (_stripSize != null && _boxSize != null) const SizedBox(width: 12),
-                      if (_boxSize != null)
-                        number(_boxPrice, 'Price per box', decimal: true, helper: packProfit(_boxPrice, _boxSize), error: packError(_boxPrice, _boxSize)),
-                    ]),
+                  if (noCost) ...[
+                    const SizedBox(height: 8),
+                    const Text('With no cost, its sales are recorded but not counted as profit. You can add the cost later.',
+                        style: TextStyle(fontSize: 13, color: C.info)),
                   ],
                   if (_unit == 'sack') ...[
                     const SizedBox(height: 8),
@@ -440,11 +463,11 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                       ),
                   ],
                   const SizedBox(height: 12),
-                  if (_asksStock && _hasPacks && (_stripSize != null || _boxSize != null)) ...[
+                  if (_asksStock && _hasPacks) ...[
                     Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      if (_boxSize != null) ...[number(_stockBoxes, 'Boxes in stock now'), const SizedBox(width: 12)],
-                      if (_stripSize != null) ...[number(_stockStrips, 'Loose strips now'), const SizedBox(width: 12)],
-                      number(_stock, 'Loose pieces now'),
+                      number(_stockBoxes, _isMl ? 'Full bottles now' : 'Boxes in stock now'),
+                      const SizedBox(width: 12),
+                      number(_stock, _isMl ? 'Ml left in an opened bottle' : 'Loose pieces now'),
                     ]),
                     const SizedBox(height: 12),
                   ],
@@ -454,23 +477,25 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                         controller: _reorder,
                         keyboardType: TextInputType.numberWithOptions(decimal: _hasPacks),
                         style: mono,
-                        decoration: deco('Reorder alert at',
-                            helper: _unit == 'sack'
-                                ? 'Sacks left'
-                                : _hasPacks && _bigSize > 1
-                                    ? '${_bigPack == 'box' ? 'Boxes' : 'Strips'} left (${count(_reorderUnits)} pieces)'
-                                    : 'Pieces left'),
+                        decoration: deco('Reorder at',
+                            helper: _reorderUnits == 0
+                                ? 'Blank means 2 ${_unit == 'sack' ? 'sacks' : (_hasPacks ? (_isMl ? 'bottles' : 'boxes') : _smalls)}'
+                                : _unit == 'sack'
+                                    ? 'Sacks left'
+                                    : _hasPacks
+                                        ? '${_isMl ? 'Bottles' : 'Boxes'} left (${count(_reorderUnits)} $_smalls)'
+                                        : '${_isMl ? 'Ml' : 'Pieces'} left'),
                         onChanged: (_) => setState(() {}),
                       ),
                     ),
-                    if (_asksStock && !(_hasPacks && _bigSize > 1)) ...[
+                    if (_asksStock && !_hasPacks) ...[
                       const SizedBox(width: 12),
                       Expanded(
                         child: TextField(
                           controller: _stock,
                           keyboardType: TextInputType.number,
                           style: mono,
-                          decoration: deco(_unit == 'sack' ? 'Sacks in stock now' : 'Pieces in stock now'),
+                          decoration: deco(_unit == 'sack' ? 'Sacks in stock now' : (_isMl ? 'Ml in stock now' : 'Pieces in stock now')),
                         ),
                       ),
                       if (_unit == 'sack') ...[

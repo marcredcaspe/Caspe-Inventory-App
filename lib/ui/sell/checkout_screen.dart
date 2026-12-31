@@ -25,12 +25,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   String _method = 'cash';
   final _cash = TextEditingController();
   final _ref = TextEditingController();
+  late final _customer = TextEditingController(text: context.read<AppState>().sale.customer);
   bool _busy = false;
 
   @override
   void dispose() {
     _cash.dispose();
     _ref.dispose();
+    _customer.dispose();
     super.dispose();
   }
 
@@ -101,6 +103,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         paymentRef: ref,
         tenderedC: tendered,
         userId: s.user!.id,
+        customer: done.customer,
         manual: s.manualMode,
         at: s.manualAt,
         heldSales: s.heldText(without: done),
@@ -205,7 +208,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         Expanded(
                             child: Text(
                                 '${l.product.name} · ${l.isKilo ? kg(l.qty) : (l.unit == 'sack' || l.isPack ? packCount(l.unit, l.qty) : 'x${l.qty}')}')),
+                        if (l.discountC > 0) ...[
+                          Text(peso(l.totalC + l.discountC),
+                              style: monoStyle(size: 13, color: C.text2).copyWith(decoration: TextDecoration.lineThrough)),
+                          const SizedBox(width: 8),
+                        ],
                         Text(peso(l.totalC), style: mono),
+                      ]),
+                    ),
+                  if (s.sale.discountC > 0)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      child: Row(children: [
+                        const Expanded(child: Text('Discount', style: TextStyle(color: C.ok, fontWeight: FontWeight.w600))),
+                        Text('-${peso(s.sale.discountC)}', style: monoStyle(weight: FontWeight.w600, color: C.ok)),
                       ]),
                     ),
                   const SizedBox(height: 8),
@@ -227,6 +243,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               ),
               const SizedBox(height: 16),
               payment(),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _customer,
+                textCapitalization: TextCapitalization.words,
+                decoration: deco('Customer name (optional)', helper: 'Handy for a regular customer with a discount. It prints on the receipt.'),
+                onChanged: s.setCustomer,
+              ),
                 ]),
               ),
               Padding(

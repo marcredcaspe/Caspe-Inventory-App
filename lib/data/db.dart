@@ -326,6 +326,60 @@ const List<String> schemaV5 = [
   'CREATE INDEX IF NOT EXISTS idx_sales_ref ON sales(payment_ref) WHERE payment_ref IS NOT NULL',
 ];
 
+/// Schema version 6. A product can be sold before anyone knows what it cost.
+/// Its sale lines are marked [no_cost], with cost and profit at 0, so every total
+/// of profit leaves them out by itself. [no_cost_c] is how much was sold that way.
+const List<String> schemaV6 = [
+  'ALTER TABLE products ADD COLUMN no_cost INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE sale_items ADD COLUMN no_cost INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE sales ADD COLUMN no_cost_c INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE daily_profit ADD COLUMN no_cost_c INTEGER NOT NULL DEFAULT 0',
+  'UPDATE products SET no_cost = 1, pack_cost_c = NULL WHERE cost_c = 0',
+  'CREATE INDEX idx_items_no_cost ON sale_items(product_id) WHERE no_cost = 1',
+  'DROP VIEW profit_lines',
+  '''CREATE VIEW profit_lines AS
+    SELECT day, product_id, '' AS product_name, category_id, brand_id, animal, unit, bucket,
+      qty, sales_c, cost_c, profit_c, lines, no_cost_c FROM daily_profit
+    UNION ALL
+    SELECT day, COALESCE(product_id, ''), COALESCE(product_name, ''), category_id, brand_id, animal, unit, bucket,
+      qty, sales_c, cost_c, profit_c, 1, 0 FROM past_profit''',
+];
+
+/// Schema version 7.
+/// - Strips are gone: a product comes in single pieces, and in boxes if it has them.
+///   Stock was always in single pieces, so nothing is recounted. Old sale lines keep
+///   the word "strip".
+/// - [measure] is 'ml' for medicine sold by the ml. One unit of stock is then 1 ml,
+///   and a box is a bottle.
+/// - A discounted line keeps the normal price in [list_price_c].
+/// - [day_no] is the short number of a sale on its day: #1, #2, #3.
+/// - Expenses are kept apart from profit.
+const List<String> schemaV7 = [
+  "ALTER TABLE products ADD COLUMN measure TEXT NOT NULL DEFAULT 'piece'",
+  'UPDATE products SET pack_cost_c = NULL WHERE box_size IS NULL',
+  'UPDATE products SET strip_size = NULL, strip_price_c = NULL',
+  'ALTER TABLE sale_items ADD COLUMN list_price_c INTEGER',
+  'ALTER TABLE sale_items ADD COLUMN discount_c INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE sales ADD COLUMN discount_c INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE sales ADD COLUMN customer TEXT',
+  'ALTER TABLE sales ADD COLUMN day_no INTEGER',
+  '''UPDATE sales SET day_no = (SELECT COUNT(*) FROM sales x
+    WHERE x.created_at >= substr(sales.created_at, 1, 10) AND x.created_at <= sales.created_at
+      AND (x.created_at < sales.created_at OR x.rowid <= sales.rowid))''',
+  '''CREATE TABLE expenses (
+    id TEXT PRIMARY KEY,
+    day TEXT NOT NULL,
+    category TEXT NOT NULL,
+    amount_c INTEGER NOT NULL,
+    note TEXT,
+    user_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  )''',
+  'CREATE INDEX idx_expenses_day ON expenses(day)',
+];
+
 /// Runs a big delete of stock movements without updating the totals row by row,
 /// then works the totals out once. Everything happens in the caller's transaction.
 Future<void> bulkMoves(DatabaseExecutor t, Future<void> Function() work) async {
@@ -343,7 +397,8 @@ Future<void> rebuildDay(DatabaseExecutor t, String day) async {
   await t.delete('daily_profit', where: 'day = ?', whereArgs: [day]);
   await t.execute('''INSERT INTO daily_profit
     SELECT ?, si.product_id, si.category_id, si.brand_id, si.animal,
-      si.unit, si.bucket, SUM(si.qty), SUM(si.total_c), SUM(si.cost_c), SUM(si.profit_c), COUNT(*)
+      si.unit, si.bucket, SUM(si.qty), SUM(si.total_c), SUM(si.cost_c), SUM(si.profit_c), COUNT(*),
+      SUM(CASE WHEN si.no_cost = 1 THEN si.total_c ELSE 0 END)
     FROM sales s JOIN sale_items si ON si.sale_id = s.id
     WHERE s.created_at >= ? AND s.created_at < ? AND s.status = 'completed'
     GROUP BY si.product_id, si.category_id, si.brand_id, si.animal, si.unit, si.bucket''', [day, day, next]);
@@ -365,7 +420,7 @@ class AppDb {
 
   static const fileName = 'caspe_inventory.db';
 
-  static const version = 5;
+  static const version = 7;
 
   static Future<AppDb> open() async {
     // Android keeps it in the app's database folder. On the Windows test build it goes in
@@ -402,7 +457,7 @@ class AppDb {
       },
       onCreate: (db, v) async {
         final batch = db.batch();
-        for (final sql in [...schemaV1, ...schemaV2, ...schemaV3, ...schemaV4, ...schemaV5]) {
+        for (final sql in [...schemaV1, ...schemaV2, ...schemaV3, ...schemaV4, ...schemaV5, ...schemaV6, ...schemaV7]) {
           batch.execute(sql);
         }
         await batch.commit(noResult: true);
@@ -428,6 +483,16 @@ class AppDb {
         }
         if (from < 5) {
           for (final sql in schemaV5) {
+            await db.execute(sql);
+          }
+        }
+        if (from < 6) {
+          for (final sql in schemaV6) {
+            await db.execute(sql);
+          }
+        }
+        if (from < 7) {
+          for (final sql in schemaV7) {
             await db.execute(sql);
           }
         }
@@ -476,6 +541,30 @@ class AppDb {
   Future<void> copyTo(String dest) async {
     await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
     await db.transaction((_) => File(path).copy(dest));
+  }
+
+  /// Everything recorded in the app, in an order that deletes the details first.
+  /// The store's settings, its categories and its built-in user are not in here.
+  static const dataTables = [
+    'difference_steps', 'differences', 'sack_checks', 'open_sacks', 'price_history', 'stock_count_lines', 'stock_counts', //
+    'sale_corrections', 'sale_items', 'sales', 'daily_profit', 'past_profit', 'import_batches', 'expenses', 'stock_movements', 'products', 'brands',
+  ];
+
+  /// How many records [clearAll] would delete.
+  Future<int> countData() async =>
+      Sqflite.firstIntValue(await db.rawQuery('SELECT ${[for (final t in dataTables) '(SELECT COUNT(*) FROM $t)'].join(' + ')}')) ?? 0;
+
+  /// Deletes everything that was recorded, all of it or nothing. [restartReceipts]
+  /// starts the receipt numbers at 1 again.
+  Future<void> clearAll({required bool restartReceipts}) {
+    return db.transaction((t) async {
+      await bulkMoves(t, () async {
+        for (final table in dataTables) {
+          await t.delete(table);
+        }
+      });
+      if (restartReceipts) await t.delete('settings', where: "key IN ('next_receipt_no', 'next_manual_no')");
+    });
   }
 
   /// Gives the space of deleted records back to the device. The file does not

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/theme.dart';
 import '../data/settings_repo.dart';
 import '../state/app_state.dart';
+import 'expenses_screen.dart';
 import 'home_screen.dart';
 import 'inventory/inventory_screen.dart';
 import 'reports/reports_screen.dart';
@@ -28,9 +29,22 @@ const _tabs = [
   _Tab('settings', 'Settings', Icons.settings_outlined),
 ];
 
-/// Top tab bar on tablets, bottom bar on phones. No sign-in and no lock.
-class Shell extends StatelessWidget {
-  const Shell({super.key});
+/// The pages opened so far stay alive behind the one on screen, so each keeps its
+/// filters, search and place in the list until the app closes. The key keeps them
+/// when the tablet is turned and the layout changes.
+final _pagesKey = GlobalKey();
+
+class _Pages extends StatefulWidget {
+  const _Pages({super.key, required this.tab, required this.turn});
+  final String tab;
+  final int turn; // a new number opens every page fresh, except Settings
+
+  @override
+  State<_Pages> createState() => _PagesState();
+}
+
+class _PagesState extends State<_Pages> {
+  final _opened = <String>[];
 
   Widget _body(String tab) {
     switch (tab) {
@@ -53,6 +67,27 @@ class Shell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!_opened.contains(widget.tab)) _opened.add(widget.tab);
+    return Stack(fit: StackFit.expand, children: [
+      for (final k in _opened)
+        Offstage(
+          key: ValueKey(k == 'settings' ? k : '$k-${widget.turn}'),
+          offstage: k != widget.tab,
+          child: TickerMode(
+            enabled: k == widget.tab,
+            child: ExcludeFocus(excluding: k != widget.tab, child: PrimaryScrollController.none(child: _body(k))),
+          ),
+        ),
+    ]);
+  }
+}
+
+/// Top tab bar on tablets, bottom bar on phones. No sign-in and no lock.
+class Shell extends StatelessWidget {
+  const Shell({super.key});
+
+  @override
+  Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     return LayoutBuilder(builder: (context, c) {
         final wide = c.maxWidth >= 900;
@@ -61,7 +96,7 @@ class Shell extends StatelessWidget {
             body: SafeArea(
               child: Column(children: [
                 const _TopBar(tabs: _tabs),
-                Expanded(child: _body(s.tab == 'more' ? 'home' : s.tab)),
+                Expanded(child: _Pages(key: _pagesKey, tab: s.tab == 'more' ? 'home' : s.tab, turn: s.pagesTurn)),
               ]),
             ),
           );
@@ -70,7 +105,7 @@ class Shell extends StatelessWidget {
         const phoneKeys = ['home', 'sell', 'inventory', 'sales', 'more'];
         final current = phoneKeys.contains(s.tab) ? s.tab : 'more';
         return Scaffold(
-          body: SafeArea(child: _body(s.tab)),
+          body: SafeArea(child: _Pages(key: _pagesKey, tab: s.tab, turn: s.pagesTurn)),
           bottomNavigationBar: NavigationBar(
             selectedIndex: phoneKeys.indexOf(current),
             indicatorColor: C.blush,
@@ -151,6 +186,8 @@ class _MoreScreen extends StatelessWidget {
       const H1('More'),
       const SizedBox(height: 16),
       tile(Icons.bar_chart_outlined, 'Reports', 'Profit, losses and stock value', () => s.goTab('reports')),
+      tile(Icons.payments_outlined, 'Expenses', 'Salaries, daily needs, parcels and more',
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExpensesScreen()))),
       tile(Icons.settings_outlined, 'Settings', 'Store, printer, backup and more', () => s.goTab('settings')),
     ]);
   }

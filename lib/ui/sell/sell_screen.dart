@@ -28,10 +28,10 @@ class _SellScreenState extends State<SellScreen> {
     final s = context.read<AppState>();
     if (p.isSack) {
       await showUnitSheet(context, p);
-    } else if (p.sellUnits.length > 1) {
+    } else if (p.sellUnits.length > 1 || p.isMl) {
       await showPackSheet(context, p);
     } else {
-      s.addToCart(p, unit: 'piece', qty: 1);
+      s.addToCart(p, unit: p.smallUnit, qty: 1);
     }
   }
 
@@ -165,10 +165,10 @@ class _Tile extends StatelessWidget {
               Text('${peso(p.priceC)} / sack', maxLines: 1, overflow: TextOverflow.ellipsis, style: monoStyle(size: 14, weight: FontWeight.w600)),
               if (p.canSellKilo) Text('${peso(p.kiloPriceC!)} / kg', maxLines: 1, overflow: TextOverflow.ellipsis, style: monoStyle(size: 13, color: C.text2)),
             ] else ...[
-              Text('${peso(p.priceC)}${p.hasPacks ? ' / piece' : ''}',
+              Text('${peso(p.priceC)} / ${p.smallUnit}',
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: monoStyle(size: 14, weight: FontWeight.w600)),
               if (p.sellUnits.length > 1)
-                Text(p.boxPriceC != null && p.boxSize != null ? '${peso(p.boxPriceC!)} / box' : '${peso(p.stripPriceC!)} / strip',
+                Text('${peso(p.boxPriceC!)} / ${p.bigPack}',
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: monoStyle(size: 13, color: C.text2)),
             ],
             const SizedBox(height: 4),

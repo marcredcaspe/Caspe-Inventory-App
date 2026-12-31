@@ -73,8 +73,8 @@ class BackupService {
   /// How long the copies made before a delete or an update are kept.
   static const keepDays = 30;
 
-  /// Copies all data just before [what] (the inventory or the sales) is deleted, and
-  /// keeps the last two of these for [keepDays] days. Unlike [dailySnapshot] it
+  /// Copies all data just before [what] (the inventory, the sales or everything) is
+  /// deleted, and keeps the last two of each kind for [keepDays] days. Unlike [dailySnapshot] it
   /// throws, so nothing is deleted without a copy.
   static Future<void> copyBeforeDelete(AppDb db, {required String what}) async {
     final dir = await _dir();
@@ -82,7 +82,8 @@ class BackupService {
     final dest = p.join(dir.path, 'before-delete-$what-$stamp.db');
     await db.copyTo('$dest.part');
     await File('$dest.part').rename(dest);
-    for (final s in (await deleteCopies()).skip(2)) {
+    // Counted by kind, so clearing everything never removes the copy made before the products were deleted.
+    for (final s in (await deleteCopies()).where((x) => x.beforeDelete == what).skip(2)) {
       try {
         s.file.deleteSync();
       } catch (_) {}

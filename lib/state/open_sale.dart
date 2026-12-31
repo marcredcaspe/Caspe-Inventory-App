@@ -9,6 +9,9 @@ class OpenSale {
   /// A short name to tell customers apart, such as "red shirt".
   String label = '';
 
+  /// The customer's name, kept with the sale. Optional.
+  String customer = '';
+
   /// When the first item went in. Used to remind about a forgotten sale.
   DateTime? startedAt;
 
@@ -21,9 +24,12 @@ class OpenSale {
   bool get isEmpty => lines.isEmpty && manualAt == null;
   int get totalC => lines.fold(0, (sum, l) => sum + l.totalC);
 
+  int get discountC => lines.fold(0, (sum, l) => sum + l.discountC);
+
   void clear() {
     lines.clear();
     label = '';
+    customer = '';
     startedAt = null;
     manualAt = null;
     turn++;
@@ -34,16 +40,18 @@ class OpenSale {
       ..clear()
       ..addAll(o.lines);
     label = o.label;
+    customer = o.customer;
     startedAt = o.startedAt;
     manualAt = o.manualAt;
   }
 
   Map<String, Object?> toJson() => {
         'label': label,
+        'customer': customer,
         'started': startedAt?.toIso8601String(),
         'manual': manualAt?.toIso8601String(),
         'lines': [
-          for (final l in lines) {'product': l.product.id, 'unit': l.unit, 'qty': l.qty, 'price': l.unitPriceC, 'pack': l.packSize}
+          for (final l in lines) {'product': l.product.id, 'unit': l.unit, 'qty': l.qty, 'price': l.unitPriceC, 'list': l.listPriceC, 'pack': l.packSize}
         ],
       };
 }

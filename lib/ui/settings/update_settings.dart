@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/format.dart';
 import '../../core/theme.dart';
+import '../../core/version.dart';
 import '../../data/update_service.dart';
 import '../widgets.dart';
 
@@ -69,7 +70,9 @@ class UpdateSettings extends StatelessWidget {
             child: ListenableBuilder(
               listenable: u,
               builder: (context, _) {
-                if (!UpdateService.supported) return emptyState('Updates install by themselves on the tablet. This is the laptop test build.', icon: Icons.laptop);
+                if (!UpdateService.supported) {
+                  return emptyState('Version $appVersion, laptop test build. On the tablet, updates install by themselves.', icon: Icons.laptop);
+                }
                 final info = u.found;
                 final status = switch (u.step) {
                   UpdateStep.checking => 'Looking for a new version…',

@@ -9,23 +9,29 @@ import 'report_repo.dart' show lossWhere;
 const noBrand = '__none__';
 
 class ProductFilter {
-  const ProductFilter({this.search = '', this.categoryId, this.brandId, this.animal, this.includeHidden = false});
+  const ProductFilter({this.search = '', this.categoryId, this.brandId, this.animal, this.includeHidden = false, this.noCost = false, this.low = false, this.out = false});
 
   final String search;
   final String? categoryId;
   final String? brandId; // a brand id, noBrand, or null for all
   final String? animal;
   final bool includeHidden;
+  final bool noCost; // only products whose cost is not known yet
+  final bool low; // low on stock. With [out], products that are either one
+  final bool out; // nothing left
 
-  bool get isEmpty => search.isEmpty && categoryId == null && brandId == null && animal == null;
+  bool get isEmpty => search.isEmpty && categoryId == null && brandId == null && animal == null && !noCost && !low && !out;
 
-  ProductFilter copyWith({String? search, String? categoryId, String? brandId, String? animal, bool clearCategory = false, bool clearBrand = false, bool clearAnimal = false}) {
+  ProductFilter copyWith({String? search, String? categoryId, String? brandId, String? animal, bool? noCost, bool? low, bool? out, bool clearCategory = false, bool clearBrand = false, bool clearAnimal = false}) {
     return ProductFilter(
       search: search ?? this.search,
       categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
       brandId: clearBrand ? null : (brandId ?? this.brandId),
       animal: clearAnimal ? null : (animal ?? this.animal),
       includeHidden: includeHidden,
+      noCost: noCost ?? this.noCost,
+      low: low ?? this.low,
+      out: out ?? this.out,
     );
   }
 }
@@ -35,10 +41,10 @@ class PriceChange {
   PriceChange({required this.productId, required this.field, required this.oldC, required this.newC, this.packCostC});
 
   final String productId;
-  final String field; // cost | price | kilo_price | strip_price | box_price
+  final String field; // cost | price | kilo_price | box_price
   final int? oldC;
   final int newC;
-  final int? packCostC; // the exact cost of the biggest pack, with a cost change
+  final int? packCostC; // the exact cost of the box or bottle, with a cost change
 }
 
 /// The values on the product form.
@@ -60,11 +66,11 @@ class ProductInput {
     this.active = true,
     this.initialUnits = 0,
     this.initialGrams = 0,
-    this.stripSize,
+    this.measure = 'piece',
     this.boxSize,
     this.packCostC,
-    this.stripPriceC,
     this.boxPriceC,
+    this.noCost = false,
   });
 
   final String? id;
@@ -83,14 +89,17 @@ class ProductInput {
   final bool active;
   final int initialUnits;
   final int initialGrams;
-  final int? stripSize; // pieces in a strip
-  final int? boxSize; // pieces in a box
-  final int? packCostC; // cost of the biggest pack
-  final int? stripPriceC;
+  final String measure; // piece | ml
+  final int? boxSize; // pieces in a box, or ml in a bottle
+  final int? packCostC; // cost of one box or bottle
   final int? boxPriceC;
 
-  bool get hasPacks => unit == 'piece' && (stripSize != null || boxSize != null);
-  int get bigSize => boxSize ?? stripSize ?? 1;
+  /// The cost is not known yet. [costC] is then 0.
+  final bool noCost;
+
+  bool get isMl => unit == 'piece' && measure == 'ml';
+  bool get hasPacks => unit == 'piece' && boxSize != null;
+  int get bigSize => boxSize ?? 1;
 
   /// Cost of a number of sacks or pieces.
   int costOfUnits(int n) => hasPacks && packCostC != null ? (packCostC! * n / bigSize).round() : costC * n;
@@ -113,28 +122,21 @@ class ProductInput {
         active: active,
         initialUnits: initialUnits,
         initialGrams: initialGrams,
-        stripSize: stripSize,
+        measure: measure,
         boxSize: boxSize,
         packCostC: packCostC,
-        stripPriceC: stripPriceC,
         boxPriceC: boxPriceC,
+        noCost: noCost,
       );
 
-  /// A problem with the boxes and strips, or null.
+  /// A problem with the box or bottle, or null.
   String? _packProblem() {
     if (unit != 'piece') return null;
-    if (stripPriceC != null && stripSize == null) return 'Add how many pieces are in a strip.';
-    if (boxPriceC != null && boxSize == null) return 'Add how many pieces are in a box.';
-    if (stripSize != null && stripSize! < 2) return 'A strip needs at least 2 pieces.';
-    if (boxSize != null && boxSize! < 2) return 'A box needs at least 2 pieces.';
-    if (stripSize != null && boxSize != null && (boxSize! <= stripSize! || boxSize! % stripSize! != 0)) {
-      return 'A box must hold 2 or more whole strips.';
-    }
-    if (stripPriceC != null && stripPriceC! < costOfUnits(stripSize!)) {
-      return 'The strip price is below its cost (${peso(costOfUnits(stripSize!))}).';
-    }
+    final (small, big) = isMl ? ('ml', 'bottle') : ('pieces', 'box');
+    if (boxPriceC != null && boxSize == null) return 'Add how many $small are in a $big.';
+    if (boxSize != null && boxSize! < 2) return 'A $big needs at least 2 $small.';
     if (boxPriceC != null && boxPriceC! < costOfUnits(boxSize!)) {
-      return 'The box price is below its cost (${peso(costOfUnits(boxSize!))}).';
+      return 'The $big price is below its cost (${peso(costOfUnits(boxSize!))}).';
     }
     return null;
   }
@@ -273,10 +275,27 @@ class CatalogRepo {
     LEFT JOIN stock_totals s ON s.product_id = p.id
   ''';
 
+  /// Nothing left to sell, not even open kilos. Matches [Product.isOut].
+  static const outWhere = '(COALESCE(s.units, 0) <= 0 AND COALESCE(s.grams, 0) <= 0)';
+
+  /// At or below the reorder level, or 2 sacks, boxes, bottles or pieces when none is
+  /// set. Matches [Product.isLow].
+  static const lowWhere =
+      '(COALESCE(s.units, 0) <= CASE WHEN p.reorder_level > 0 THEN p.reorder_level ELSE 2 * COALESCE(p.box_size, 1) END AND NOT $outWhere)';
+
+  /// How many products are low, and how many have no stock.
+  Future<(int, int)> countLowOut() async {
+    final r = (await db.rawQuery('''
+      SELECT SUM($lowWhere) AS low, SUM($outWhere) AS out FROM products p LEFT JOIN stock_totals s ON s.product_id = p.id
+      WHERE p.active = 1 AND p.deleted_at IS NULL
+    ''')).first;
+    return ((r['low'] as num?)?.toInt() ?? 0, (r['out'] as num?)?.toInt() ?? 0);
+  }
+
   Future<List<Product>> products([ProductFilter f = const ProductFilter()]) async {
     final where = <String>['p.deleted_at IS NULL'];
     final args = <Object?>[];
-    if (!f.includeHidden) where.add('p.active = 1');
+    if (!f.includeHidden || f.low || f.out) where.add('p.active = 1');
     if (f.categoryId != null) {
       where.add('p.category_id = ?');
       args.add(f.categoryId);
@@ -291,6 +310,8 @@ class CatalogRepo {
       where.add('p.animal = ?');
       args.add(f.animal);
     }
+    if (f.noCost) where.add('p.no_cost = 1');
+    if (f.low || f.out) where.add('(${[if (f.low) lowWhere, if (f.out) outWhere].join(' OR ')})');
     final q = f.search.trim();
     if (q.isNotEmpty) {
       where.add('(p.name LIKE ? OR p.code LIKE ? OR b.name LIKE ?)');
@@ -301,9 +322,26 @@ class CatalogRepo {
     return rows.map(Product.fromRow).toList();
   }
 
-  /// Products at or below their reorder level, lowest first, and how many there are.
+  /// Products with no cost, and those in [alsoIds], even when hidden.
+  Future<List<Product>> needCost(Iterable<String> alsoIds) async {
+    final ids = alsoIds.toSet();
+    final rows = await db.rawQuery('$productSelect WHERE p.no_cost = 1 AND p.deleted_at IS NULL ORDER BY p.name COLLATE NOCASE');
+    final out = rows.map(Product.fromRow).toList();
+    ids.removeAll(out.map((p) => p.id));
+    for (final id in ids) {
+      final p = await product(id);
+      if (p != null) out.add(p);
+    }
+    return out;
+  }
+
+  Future<int> countNoCost() async =>
+      Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM products WHERE no_cost = 1 AND deleted_at IS NULL')) ?? 0;
+
+  /// Products that are low on stock, fewest first, and how many there are. Products
+  /// with nothing left are counted on their own by [countLowOut].
   Future<(List<Product>, int)> lowStock({int limit = 6}) async {
-    const where = 'WHERE p.active = 1 AND p.reorder_level > 0 AND COALESCE(s.units, 0) <= p.reorder_level';
+    const where = 'WHERE p.active = 1 AND p.deleted_at IS NULL AND $lowWhere';
     final rows = await db.rawQuery('$productSelect $where ORDER BY stock_units, p.name COLLATE NOCASE LIMIT ?', [limit]);
     final n = Sqflite.firstIntValue(await db.rawQuery(
             'SELECT COUNT(*) FROM products p LEFT JOIN stock_totals s ON s.product_id = p.id $where')) ??
@@ -391,10 +429,10 @@ class CatalogRepo {
         'kilo_price_c': input.unit == 'sack' && input.soldByKilo ? input.kiloPriceC : null,
         'reorder_level': input.reorderLevel,
         'active': input.active ? 1 : 0,
-        'strip_size': input.hasPacks ? input.stripSize : null,
+        'measure': input.isMl ? 'ml' : 'piece',
         'box_size': input.hasPacks ? input.boxSize : null,
-        'pack_cost_c': input.hasPacks ? (input.packCostC ?? input.costC * input.bigSize) : null,
-        'strip_price_c': input.hasPacks ? input.stripPriceC : null,
+        'pack_cost_c': input.hasPacks && !input.noCost ? (input.packCostC ?? input.costC * input.bigSize) : null,
+        'no_cost': input.noCost ? 1 : 0,
         'box_price_c': input.hasPacks ? input.boxPriceC : null,
         'updated_at': now,
       };
@@ -421,8 +459,9 @@ class CatalogRepo {
       if (old.isNotEmpty) {
         final o = old.first;
         final changes = <PriceChange>[];
-        if ((o['cost_c'] as num).toInt() != input.costC) {
-          changes.add(PriceChange(productId: input.id!, field: 'cost', oldC: (o['cost_c'] as num).toInt(), newC: input.costC));
+        final oldCost = o['no_cost'] == 1 ? null : (o['cost_c'] as num).toInt();
+        if (!input.noCost && oldCost != input.costC) {
+          changes.add(PriceChange(productId: input.id!, field: 'cost', oldC: oldCost, newC: input.costC));
         }
         if ((o['price_c'] as num).toInt() != input.priceC) {
           changes.add(PriceChange(productId: input.id!, field: 'price', oldC: (o['price_c'] as num).toInt(), newC: input.priceC));
@@ -432,10 +471,10 @@ class CatalogRepo {
         if (newKilo != null && oldKilo != newKilo) {
           changes.add(PriceChange(productId: input.id!, field: 'kilo_price', oldC: oldKilo, newC: newKilo));
         }
-        for (final f in const ['strip_price', 'box_price']) {
-          final was = (o['${f}_c'] as num?)?.toInt();
-          final to = values['${f}_c'] as int?;
-          if (to != null && was != to) changes.add(PriceChange(productId: input.id!, field: f, oldC: was, newC: to));
+        final oldBox = (o['box_price_c'] as num?)?.toInt();
+        final newBox = values['box_price_c'] as int?;
+        if (newBox != null && oldBox != newBox) {
+          changes.add(PriceChange(productId: input.id!, field: 'box_price', oldC: oldBox, newC: newBox));
         }
         for (final c in changes) {
           await _history(t, c, source: source, fileName: fileName, userId: userId, now: now);
@@ -498,13 +537,18 @@ class CatalogRepo {
   }
 
   /// Saves several price changes at once, each kept in price history.
-  Future<void> updatePrices(List<PriceChange> changes, {required String userId, String source = 'manual', String? fileName}) async {
-    if (changes.isEmpty) return;
+  /// Saves new prices, and the pieces in a box for products that had none ([boxSizes]).
+  Future<void> updatePrices(List<PriceChange> changes, {List<(String, int)> boxSizes = const [], required String userId, String source = 'manual', String? fileName}) async {
+    if (changes.isEmpty && boxSizes.isEmpty) return;
     await db.transaction((t) async {
       final now = nowIso();
       for (final c in changes) {
-        await t.update('products', {'${c.field}_c': c.newC, if (c.packCostC != null) 'pack_cost_c': c.packCostC, 'updated_at': now}, where: 'id = ?', whereArgs: [c.productId]);
+        await t.update('products', {'${c.field}_c': c.newC, if (c.field == 'cost') 'no_cost': 0, if (c.packCostC != null) 'pack_cost_c': c.packCostC, 'updated_at': now}, where: 'id = ?', whereArgs: [c.productId]);
         await _history(t, c, source: source, fileName: fileName, userId: userId, now: now);
+      }
+      for (final (id, size) in boxSizes) {
+        await t.rawUpdate('UPDATE products SET box_size = ?, pack_cost_c = CASE WHEN no_cost = 1 THEN NULL ELSE cost_c * ? END, updated_at = ? WHERE id = ?',
+            [size, size, now, id]);
       }
     });
   }

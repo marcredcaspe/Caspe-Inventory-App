@@ -21,7 +21,7 @@ class RecordLossScreen extends StatefulWidget {
 class _RecordLossScreenState extends State<RecordLossScreen> {
   late final Product p = widget.product;
   late bool _openKilos = p.isSack && p.stockGrams > 0;
-  late String _unit = p.hasPacks ? 'piece' : p.unit; // what the number counts
+  late String _unit = p.countUnitsOrSack.last; // what the number counts
   final _amount = TextEditingController();
   final _note = TextEditingController();
   String _reason = lossReasons.first;
@@ -38,7 +38,7 @@ class _RecordLossScreenState extends State<RecordLossScreen> {
       if (_grams > p.stockGrams) return 'Only ${kg(p.stockGrams)} is open.';
     } else {
       if (_units <= 0) return 'Type how many were lost.';
-      if (_units > p.stockUnits) return 'Only ${p.hasPacks ? p.packWords(p.stockUnits) : p.stockUnits} in stock.';
+      if (_units > p.stockUnits) return 'Only ${p.isSack ? p.stockUnits : p.packWords(p.stockUnits)} in stock.';
     }
     return null;
   }
@@ -55,7 +55,7 @@ class _RecordLossScreenState extends State<RecordLossScreen> {
         units: _units, grams: _grams, reason: _reason, note: _note.text.trim().isEmpty ? null : _note.text.trim(), userId: s.user!.id);
     await s.changed();
     if (!mounted) return;
-    toast(context, 'Loss of ${peso(value)} recorded successfully');
+    toast(context, p.noCost ? 'Loss recorded successfully' : 'Loss of ${peso(value)} recorded successfully');
     Navigator.pop(context);
   }
 
@@ -135,7 +135,7 @@ class _RecordLossScreenState extends State<RecordLossScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Money lost: ${peso(ready ? _valueC : 0)}', style: monoStyle(size: 16, weight: FontWeight.w600, color: C.bad)),
+                      Text(p.noCost ? 'Money lost: not known, no cost yet' : 'Money lost: ${peso(ready ? _valueC : 0)}', style: monoStyle(size: 16, weight: FontWeight.w600, color: C.bad)),
                       const Text('Counted at cost. It comes off profit in Reports, under Losses.', style: TextStyle(fontSize: 13, color: C.ink)),
                     ]),
                   ),

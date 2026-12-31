@@ -5,9 +5,10 @@ import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
+import '../inventory/restock_dialog.dart' show packLabel;
 import '../widgets.dart';
 
-/// Sell a medicine by the piece, the strip or the box.
+/// Sell a medicine by the piece or the box, or by the ml or the bottle.
 Future<void> showPackSheet(BuildContext context, Product p) => showFormSheet<void>(context, _PackSheet(product: p));
 
 class _PackSheet extends StatefulWidget {
@@ -20,7 +21,7 @@ class _PackSheet extends StatefulWidget {
 
 class _PackSheetState extends State<_PackSheet> {
   Product get p => widget.product;
-  String _unit = 'piece';
+  late String _unit = p.smallUnit;
   final _qty = TextEditingController(text: '1');
 
   int get _n => parseInt(_qty.text) ?? 0;
@@ -33,9 +34,9 @@ class _PackSheetState extends State<_PackSheet> {
 
   void _set(int n) => setState(() => _qty.text = '$n');
 
-  /// Points out when the same pieces cost less as a strip or a box.
+  /// Points out when the same pieces cost less as a box.
   String? get _cheaper {
-    if (_unit == 'box') return null;
+    if (_unit == p.bigPack) return null;
     for (final u in p.sellUnits.reversed) {
       final size = p.sizeOf(u), each = p.sizeOf(_unit);
       if (size <= each || _n * each < size) continue;
@@ -68,13 +69,13 @@ class _PackSheetState extends State<_PackSheet> {
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Caps(switch (u) { 'box' => 'Box', 'strip' => 'Strip', _ => 'Piece' }),
+                Caps(switch (u) { 'box' => 'Box', 'bottle' => 'Bottle', 'ml' => 'Ml', _ => 'Piece' }),
                 const SizedBox(height: 4),
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(peso(p.priceOf(u)!), style: monoStyle(size: 20, weight: FontWeight.w600, color: C.wine900)),
                 ),
-                Text(u == 'piece' ? 'one piece' : '${p.sizeOf(u)} pieces', style: const TextStyle(fontSize: 13, color: C.text2)),
+                Text(u == p.smallUnit ? (p.isMl ? 'one ml' : 'one piece') : packCount(p.smallUnit, p.sizeOf(u)), style: const TextStyle(fontSize: 13, color: C.text2)),
               ]),
             ),
           ),
@@ -96,8 +97,10 @@ class _PackSheetState extends State<_PackSheet> {
           IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close), tooltip: 'Close'),
         ]),
         const SizedBox(height: 16),
-        const Text('How is it being sold?', style: TextStyle(fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
+        if (p.sellUnits.length > 1) ...[
+          const Text('How is it being sold?', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+        ],
         Row(children: [
           for (final (i, u) in p.sellUnits.indexed) ...[if (i > 0) const SizedBox(width: 12), card(u)],
         ]),
@@ -111,7 +114,7 @@ class _PackSheetState extends State<_PackSheet> {
               keyboardType: TextInputType.number,
               textAlign: TextAlign.center,
               style: monoStyle(size: 22),
-              decoration: deco(switch (_unit) { 'box' => 'Boxes', 'strip' => 'Strips', _ => 'Pieces' }),
+              decoration: deco(packLabel(_unit)),
               onChanged: (_) => setState(() {}),
             ),
           ),

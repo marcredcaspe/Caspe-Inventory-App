@@ -8,12 +8,18 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 $pubspec = Join-Path $root 'pubspec.yaml'
 $apk = Join-Path $root 'build/app/outputs/flutter-apk/app-release.apk'
+$oldName = $null
+# The version shown in Settings follows pubspec.yaml.
+function Set-AppVersion([string]$v) {
+    $file = Join-Path $root 'lib/core/version.dart'
+    [IO.File]::WriteAllText($file, ([IO.File]::ReadAllText($file) -replace "appVersion = '[\d.]+'", "appVersion = '$v'"))
+}
 $old = $null
 
 function Step($text) { Write-Host ''; Write-Host "== $text" -ForegroundColor Cyan }
 function Stop-With($text) {
     # Put the version number back, so a failed try does not use one up.
-    if ($script:old) { [IO.File]::WriteAllText($pubspec, $script:old) }
+    if ($script:old) { [IO.File]::WriteAllText($pubspec, $script:old); Set-AppVersion $script:oldName }
     Write-Host ''; Write-Host $text -ForegroundColor Red
     Write-Host 'Nothing was published. The tablet keeps the version it has.'
     exit 1
@@ -73,7 +79,9 @@ $newName = '{0}.{1}.{2}' -f $name.Major, $name.Minor, ($name.Build + 1)
 $newCode = $code + 1
 if (-not $Notes) { $Notes = Read-Host 'What changed? (shown on the tablet)' }
 $old = $text
+$oldName = [regex]::Match($text, '(?m)^version:\s*([\d.]+)').Groups[1].Value
 [IO.File]::WriteAllText($pubspec, ($text -replace '(?m)^version:[^\r\n]*', "version: $newName+$newCode"))
+Set-AppVersion $newName
 Write-Host "Version $newName (build $newCode)"
 
 Step 'Checking the code'

@@ -32,7 +32,7 @@ class _FixSaleScreenState extends State<FixSaleScreen> {
   bool _busy = false;
 
   int get _newTotal => _lines.fold(0, (sum, l) => sum + (l.qty > 0 ? l.totalC : 0));
-  int get _newCost => _lines.fold(0, (sum, l) => sum + (l.qty > 0 ? l.costC : 0));
+  int get _newProfit => _lines.fold(0, (sum, l) => sum + (l.qty > 0 ? l.profitC : 0));
 
   void _read(int i) {
     final l = _lines[i];
@@ -94,14 +94,15 @@ class _FixSaleScreenState extends State<FixSaleScreen> {
         'kilo' => 'Kilos',
         'sack' => 'Sacks',
         'box' => 'Boxes of ${i.packSize}',
-        'strip' => 'Strips of ${i.packSize}',
+        'bottle' => 'Bottles of ${i.packSize} ml',
+        'ml' => 'Ml',
+        'strip' => 'Strips of ${i.packSize}', // sold before 1.4
         _ => 'Pieces',
       };
 
   @override
   Widget build(BuildContext context) {
     final sale = widget.sale;
-    final newProfit = _newTotal - _newCost;
     Widget change(String label, int before, int after) {
       final diff = after - before;
       return Padding(
@@ -192,7 +193,9 @@ class _FixSaleScreenState extends State<FixSaleScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const H2('What this changes'),
               change('This sale', sale.totalC, _newTotal),
-              change('Profit from this sale', sale.profitC, newProfit),
+              change('Profit from this sale', sale.profitC, _newProfit),
+              if (_lines.any((l) => l.item.noCost))
+                const Text('Items with no cost yet are not in profit.', style: TextStyle(fontSize: 13, color: C.info)),
               const Text('Stock moves by the difference in quantities. A reprinted receipt will say Corrected.',
                   style: TextStyle(fontSize: 13, color: C.info)),
             ]),

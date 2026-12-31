@@ -15,6 +15,9 @@ const deletePhrase = 'delete-inventory';
 /// The same for clearing the sales.
 const clearSalesPhrase = 'delete-sales';
 
+/// The same for clearing everything.
+const clearAllPhrase = 'delete-everything';
+
 /// Deletes every product and its stock, after two checks: hold the button for
 /// three seconds, then type [deletePhrase].
 Future<void> askDeleteInventory(BuildContext context) async {
@@ -62,6 +65,34 @@ Future<void> askClearSales(BuildContext context) async {
   final uid = storeUserId(context);
   if (uid == null) return;
   await _delete(context, s, what: 'sales', done: 'All sales cleared successfully', work: () => s.sales.deleteAll(putStockBack: putBack, userId: uid));
+}
+
+/// Deletes everything recorded in the app, after the same two checks.
+Future<void> askClearAll(BuildContext context) async {
+  final s = context.read<AppState>();
+  if (_salesOpen(context, s)) return;
+  final n = await s.db.countData();
+  if (!context.mounted) return;
+  if (n == 0) {
+    showProblem(context, 'The app is already empty.');
+    return;
+  }
+  final restart = await _twoChecks(
+    context,
+    title: 'Clear all data?',
+    body: 'This deletes everything recorded in the app: products, brands, stock, sales, receipts, profit, losses, expenses, '
+        'open sacks and past profit imported from Excel.\n\n'
+        'Your categories and settings stay, such as the store name, GCash and printer.',
+    option: 'Start receipt numbers at 1 again',
+    optionNote: 'Turn on only if no customer has a printed receipt yet, so two receipts never share a number.',
+    phrase: clearAllPhrase,
+    button: 'Clear all data',
+  );
+  if (restart == null || !context.mounted) return;
+  await _delete(context, s, what: 'everything', done: 'All data cleared successfully', work: () async {
+    await s.db.clearAll(restartReceipts: restart);
+    s.pagesTurn++;
+  });
 }
 
 bool _salesOpen(BuildContext context, AppState s) {

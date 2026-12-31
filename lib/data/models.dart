@@ -3,8 +3,8 @@
 int _i(Object? v) => v == null ? 0 : (v as num).toInt();
 int? _ni(Object? v) => v == null ? null : (v as num).toInt();
 
-/// "1 box", "2 boxes", "3 strips", "1 piece".
-String packCount(String unit, int n) => '$n ${n == 1 ? unit : (unit == 'box' ? 'boxes' : '${unit}s')}';
+/// "1 box", "2 boxes", "3 bottles", "1 piece", "5 ml".
+String packCount(String unit, int n) => '$n ${n == 1 || unit == 'ml' ? unit : (unit == 'box' ? 'boxes' : '${unit}s')}';
 
 class AppUser {
   AppUser({required this.id, required this.name, required this.role, required this.pinHash, required this.pinSalt, required this.active});
@@ -82,11 +82,11 @@ class Product {
     this.kiloPriceC,
     required this.reorderLevel,
     required this.active,
-    this.stripSize,
+    this.measure = 'piece',
     this.boxSize,
     this.packCostC,
-    this.stripPriceC,
     this.boxPriceC,
+    this.noCost = false,
     this.stockUnits = 0,
     this.stockGrams = 0,
   });
@@ -107,37 +107,45 @@ class Product {
   final int? kiloPriceC; // per kilo
   final int reorderLevel; // in sacks or pieces
   final bool active;
-  final int? stripSize; // pieces in a strip
-  final int? boxSize; // pieces in a box
-  final int? packCostC; // cost of the biggest pack: the box, or the strip when there is no box
-  final int? stripPriceC; // null when it is not sold by the strip
-  final int? boxPriceC; // null when it is not sold by the box
+  final String measure; // piece | ml. With ml, one unit of stock is 1 ml and a box is a bottle
+  final int? boxSize; // pieces in a box, or ml in a bottle
+  final int? packCostC; // cost of one box or bottle
+  final int? boxPriceC; // null when it is not sold by the box or bottle
+
+  /// Nobody knows what it cost yet. [costC] is 0, and its sales do not count as profit.
+  final bool noCost;
   final int stockUnits; // sacks or pieces
   final int stockGrams; // open kilos, in grams
 
   bool get isSack => unit == 'sack';
   bool get canSellKilo => isSack && soldByKilo && (kiloPriceC ?? 0) > 0 && (sackWeightG ?? 0) > 0;
 
-  /// Comes in strips, boxes or both. Stock is still counted in pieces.
-  bool get hasPacks => !isSack && (stripSize != null || boxSize != null);
-  String get bigPack => boxSize != null ? 'box' : 'strip';
-  int get bigSize => boxSize ?? stripSize ?? 1;
+  bool get isMl => !isSack && measure == 'ml';
 
-  /// How many pieces are in a unit.
-  int sizeOf(String unit) => switch (unit) { 'box' => boxSize ?? 1, 'strip' => stripSize ?? 1, _ => 1 };
+  /// Comes in boxes or bottles. Stock is still counted in pieces or ml.
+  bool get hasPacks => !isSack && boxSize != null;
+  String get smallUnit => isMl ? 'ml' : 'piece';
+  String get bigPack => isMl ? 'bottle' : 'box';
+  int get bigSize => boxSize ?? 1;
 
-  int? priceOf(String unit) => switch (unit) { 'kilo' => kiloPriceC, 'box' => boxPriceC, 'strip' => stripPriceC, _ => priceC };
+  /// How many pieces or ml are in a unit.
+  int sizeOf(String unit) => unit == 'box' || unit == 'bottle' ? boxSize ?? 1 : 1;
+
+  int? priceOf(String unit) => switch (unit) { 'kilo' => kiloPriceC, 'box' || 'bottle' => boxPriceC, _ => priceC };
 
   /// The units a customer can buy, smallest first, for a product sold by the piece.
-  List<String> get sellUnits => ['piece', if (stripSize != null && stripPriceC != null) 'strip', if (boxSize != null && boxPriceC != null) 'box'];
+  List<String> get sellUnits => [smallUnit, if (boxSize != null && boxPriceC != null) bigPack];
 
   /// The units stock can be counted in, biggest first.
-  List<String> get countUnits => [if (boxSize != null) 'box', if (stripSize != null) 'strip', 'piece'];
+  List<String> get countUnits => [if (boxSize != null) bigPack, smallUnit];
+
+  /// The same, with sacks for a feed.
+  List<String> get countUnitsOrSack => isSack ? const ['sack'] : countUnits;
 
   /// Cost of a number of sacks or pieces.
   int costOfUnits(int n) => hasPacks && packCostC != null ? (packCostC! * n / bigSize).round() : costC * n;
 
-  /// Pieces in words: "2 boxes + 4 strips + 3 pieces". [short] is "2 boxes + 43 pcs".
+  /// Pieces in words: "2 boxes + 43 pieces". [short] is "2 boxes + 43 pcs".
   String packWords(int pieces, {bool short = false}) {
     var left = pieces.abs();
     final parts = <String>[];
@@ -147,9 +155,8 @@ class Product {
       left %= size;
     }
 
-    if (boxSize != null) take('box', boxSize!);
-    if (stripSize != null && !short) take('strip', stripSize!);
-    if (left > 0 || parts.isEmpty) parts.add(short ? '$left pc${left == 1 ? '' : 's'}' : packCount('piece', left));
+    if (boxSize != null) take(bigPack, boxSize!);
+    if (left > 0 || parts.isEmpty) parts.add(short && !isMl ? '$left pc${left == 1 ? '' : 's'}' : packCount(smallUnit, left));
     return '${pieces < 0 ? 'minus ' : ''}${parts.join(' + ')}';
   }
 
@@ -159,7 +166,9 @@ class Product {
   int get profitPerUnitC => priceC - costC;
   int get profitPerKgC => (kiloPriceC ?? 0) - costPerKgC;
 
-  bool get isLow => stockUnits <= reorderLevel;
+  /// Low stock starts here: your own reorder level, or 2 sacks, boxes, bottles or pieces.
+  int get lowLevel => reorderLevel > 0 ? reorderLevel : 2 * bigSize;
+  bool get isLow => stockUnits <= lowLevel && !isOut;
   bool get isOut => stockUnits <= 0 && stockGrams <= 0;
 
   /// Cost of a number of grams from this product's sacks.
@@ -182,11 +191,11 @@ class Product {
         kiloPriceC: _ni(r['kilo_price_c']),
         reorderLevel: _i(r['reorder_level']),
         active: _i(r['active']) == 1,
-        stripSize: _ni(r['strip_size']),
+        measure: r['measure'] as String? ?? 'piece',
         boxSize: _ni(r['box_size']),
         packCostC: _ni(r['pack_cost_c']),
-        stripPriceC: _ni(r['strip_price_c']),
         boxPriceC: _ni(r['box_price_c']),
+        noCost: _i(r['no_cost']) == 1,
         stockUnits: _i(r['stock_units']),
         stockGrams: _i(r['stock_grams']),
       );
@@ -194,29 +203,42 @@ class Product {
 
 /// One line in the cart before the sale is saved.
 class CartLine {
-  CartLine({required this.product, required this.unit, required this.qty, required this.unitPriceC, int? packSize})
-      : packSize = packSize ?? product.sizeOf(unit);
+  CartLine({required this.product, required this.unit, required this.qty, required this.unitPriceC, int? packSize, int? listPriceC})
+      : packSize = packSize ?? product.sizeOf(unit),
+        listPriceC = listPriceC ?? unitPriceC;
 
   Product product; // refreshed after every change, so its cost and stock are current
-  final String unit; // sack | kilo | piece | strip | box
-  int qty; // sacks, grams, pieces, strips or boxes
-  int unitPriceC; // per sack, per kilo, per piece, per strip or per box
+  final String unit; // sack | kilo | piece | box | ml | bottle
+  int qty; // sacks, grams, pieces, boxes, ml or bottles
+  int unitPriceC; // per sack, per kilo, per piece, per box, per ml or per bottle
 
-  /// Pieces in one strip or box when it was added, otherwise 1.
+  /// Pieces in one box, or ml in one bottle, when it was added. Otherwise 1.
   final int packSize;
 
-  bool get isPack => unit == 'strip' || unit == 'box';
+  /// Saved with its own unit word next to the plain quantity.
+  bool get isPack => const ['box', 'bottle', 'ml', 'strip'].contains(unit);
+
+  /// The normal price when it was added. Differs from [unitPriceC] after a discount.
+  final int listPriceC;
+
+  int _total(int price) => isKilo ? (price * qty / 1000).round() : price * qty;
+
+  /// What the customer saves on this line. 0 at the normal price or above it.
+  int get discountC => unitPriceC < listPriceC ? _total(listPriceC) - totalC : 0;
 
   /// What leaves stock: grams for kilos, otherwise sacks or pieces.
   int get stockQty => qty * packSize;
 
   bool get isKilo => unit == 'kilo';
 
-  int get totalC => isKilo ? (unitPriceC * qty / 1000).round() : unitPriceC * qty;
+  int get totalC => _total(unitPriceC);
 
   int get unitCostC => isKilo ? product.costPerKgC : product.costOfUnits(packSize);
 
   int get costC => isKilo ? product.costOfGrams(qty) : product.costOfUnits(stockQty);
+
+  bool get noCost => product.noCost;
+  int get profitC => noCost ? 0 : totalC - costC;
 
   String get bucket => unit == 'sack' ? 'sack' : 'retail';
 }
@@ -230,6 +252,11 @@ class Sale {
     required this.totalC,
     required this.costC,
     required this.profitC,
+    this.noCostC = 0,
+    this.discountC = 0,
+    this.customer,
+    this.dayNo,
+    this.itemNames = '',
     required this.paymentMethod,
     this.paymentRef,
     this.tenderedC,
@@ -249,6 +276,11 @@ class Sale {
   final int totalC;
   final int costC;
   final int profitC;
+  final int noCostC; // the part of the total whose cost is not known yet
+  final int discountC; // what the customer saved, already out of the total
+  final String? customer;
+  final int? dayNo; // the short number on its day: 47 for #47
+  final String itemNames; // only filled in lists
   final String paymentMethod;
   final String? paymentRef;
   final int? tenderedC;
@@ -270,6 +302,11 @@ class Sale {
         totalC: _i(r['total_c']),
         costC: _i(r['cost_c']),
         profitC: _i(r['profit_c']),
+        noCostC: _i(r['no_cost_c']),
+        discountC: _i(r['discount_c']),
+        customer: r['customer'] as String?,
+        dayNo: _ni(r['day_no']),
+        itemNames: r['item_names'] as String? ?? '',
         paymentMethod: r['payment_method'] as String,
         paymentRef: r['payment_ref'] as String?,
         tenderedC: _ni(r['tendered_c']),
@@ -300,8 +337,11 @@ class SaleItem {
     required this.costC,
     required this.profitC,
     required this.bucket,
+    this.noCost = false,
     this.pack,
     this.packSize = 1,
+    this.listPriceC,
+    this.discountC = 0,
   });
 
   final String id;
@@ -313,16 +353,19 @@ class SaleItem {
   final String? animal;
   final String unit;
   final int qty; // sacks, grams or pieces
-  final int unitPriceC; // for one strip or box when sold as one
+  final int unitPriceC; // for one box or bottle when sold as one
   final int unitCostC;
   final int totalC;
   final int costC;
   final int profitC;
   final String bucket;
-  final String? pack; // strip | box, when sold as one
-  final int packSize; // pieces in it, otherwise 1
+  final bool noCost; // sold before its cost was known, so it is not in profit
+  final String? pack; // box, bottle or ml. Old sales may say strip
+  final int packSize; // pieces or ml in it, otherwise 1
+  final int? listPriceC; // the normal price, when this line was discounted
+  final int discountC;
 
-  /// The quantity as it was sold: boxes, strips, pieces, sacks or grams.
+  /// The quantity as it was sold: boxes, bottles, pieces, ml, sacks or grams.
   int get soldQty => qty ~/ packSize;
 
   factory SaleItem.fromRow(Map<String, Object?> r) => SaleItem(
@@ -341,8 +384,11 @@ class SaleItem {
         costC: _i(r['cost_c']),
         profitC: _i(r['profit_c']),
         bucket: r['bucket'] as String,
+        noCost: _i(r['no_cost']) == 1,
         pack: r['pack'] as String?,
         packSize: _ni(r['pack_size']) ?? 1,
+        listPriceC: _ni(r['list_price_c']),
+        discountC: _i(r['discount_c']),
       );
 
   Map<String, Object?> toMap() => {
@@ -361,8 +407,11 @@ class SaleItem {
         'cost_c': costC,
         'profit_c': profitC,
         'bucket': bucket,
+        'no_cost': noCost ? 1 : 0,
         'pack': pack,
         'pack_size': pack == null ? null : packSize,
+        'list_price_c': listPriceC,
+        'discount_c': discountC,
       };
 }
 
@@ -473,7 +522,7 @@ class TrailLine {
 
 /// One group in a profit breakdown.
 class BreakdownRow {
-  BreakdownRow({required this.key, required this.label, required this.salesC, required this.costC, required this.profitC, required this.lines});
+  BreakdownRow({required this.key, required this.label, required this.salesC, required this.costC, required this.profitC, required this.lines, this.noCostC = 0});
 
   final String key;
   final String label;
@@ -481,12 +530,14 @@ class BreakdownRow {
   final int costC;
   final int profitC;
   final int lines;
+  final int noCostC; // sales whose cost is not known yet, not in profit
 
-  double get margin => salesC == 0 ? 0 : profitC / salesC;
+  /// Of the sales with a known cost.
+  double get margin => salesC - noCostC == 0 ? 0 : profitC / (salesC - noCostC);
 }
 
 class ProfitSummary {
-  ProfitSummary({required this.salesC, required this.costC, required this.profitC, required this.sackProfitC, required this.retailProfitC, required this.receipts, required this.lossesC, this.unexplainedC = 0, this.importedC = 0});
+  ProfitSummary({required this.salesC, required this.costC, required this.profitC, required this.sackProfitC, required this.retailProfitC, required this.receipts, required this.lossesC, this.unexplainedC = 0, this.importedC = 0, this.noCostC = 0});
 
   final int salesC;
   final int costC;
@@ -498,6 +549,9 @@ class ProfitSummary {
 
   final int unexplainedC; // short weight nobody has explained yet, at cost
   final int importedC; // the part of profit that came from an Excel import
+
+  /// Sales of products whose cost is not known yet. In [salesC], never in [profitC].
+  final int noCostC;
 
   int get afterLossesC => profitC - lossesC;
 
@@ -511,4 +565,33 @@ class LossRow {
   final int valueC; // positive
   final int grams;
   final int units;
+}
+
+/// Money paid out for the store, such as a salary. Never part of product cost.
+class Expense {
+  Expense({required this.id, required this.day, required this.category, required this.amountC, this.note});
+
+  final String id;
+  final DateTime day;
+  final String category;
+  final int amountC;
+  final String? note;
+
+  factory Expense.fromRow(Map<String, Object?> r) => Expense(
+        id: r['id'] as String,
+        day: DateTime.parse(r['day'] as String),
+        category: r['category'] as String,
+        amountC: _i(r['amount_c']),
+        note: r['note'] as String?,
+      );
+}
+
+/// One hand-made stock correction, for the list in Reports.
+class StockFix {
+  StockFix({required this.product, required this.units, this.note, required this.at});
+
+  final Product product;
+  final int units; // added, or taken away when negative
+  final String? note;
+  final DateTime at;
 }

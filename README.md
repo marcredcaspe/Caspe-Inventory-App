@@ -1,7 +1,9 @@
 # Caspe Inventory
 
 Offline Android app for the feeds store. It handles:
-- selling by sack, kilo or piece,
+- selling by sack, kilo, piece, box, ml or bottle,
+- discounts for one sale, and an optional customer name,
+- an expense list that can be taken out of profit,
 - stock counted in sacks plus open kilos,
 - open sacks checked by eye, with weight differences traced back to their sales,
 - losses, with a forecast for the next 30 days,
@@ -94,6 +96,44 @@ The Sell screen holds three sales at once, so a quick customer can be served whi
 - A sale left open for 30 minutes turns yellow, and Home reminds you to finish it.
 - Updates wait until no sale is open.
 
+## Products with no cost yet
+
+Leave the cost blank when nobody knows it, in the product form or in the Excel file.
+- The product sells as usual. Its sales are in the sales totals and never in profit.
+- Reports, **No cost yet** groups those sales by category, brand, animal or product. In Sales, use the
+  **No cost yet** and **Category** filters. In Inventory, use the **No cost yet** filter.
+- When the cost arrives (form, Update prices, Restock or Excel), the app asks: use it for past sales too, or only
+  from now on. Past sales can also be updated later from Inventory, **Products with no cost yet**.
+- Losses and stock of these products count as zero money until the cost is known.
+
+## Selling by the piece, box, ml or bottle
+
+- An item sold by the piece has a price per piece and, when it comes in boxes, the pieces in a box and a price per box.
+  The product form asks for both box fields or neither. The cashier picks Piece or Box.
+- Medicine sold by the ml uses **Ml** under "Sold as". One bottle is its box. The bottle price is optional.
+- **Correct the stock** on the product's page sets the count to what is really there. It is not a loss, does not change
+  profit, and is listed in Reports, Losses, under Stock corrections.
+- Low stock means 2 or fewer sacks, boxes, bottles or pieces, or the product's own Reorder at level.
+
+## Discounts and finding a sale
+
+- Tap an item in the cart to change its price for that sale only. A price below cost shows a warning and is allowed.
+  The receipt shows the old price and the savings. Reports, **Discounts** adds them up by customer.
+- Every sale gets a short number that starts at #1 each day. In Sales, search by product, amount, #number or customer,
+  and pick a time, to find a sale to fix or void.
+
+## Expenses
+
+Settings, **Expenses** keeps salaries, daily needs, parcels and anything else, with past dates allowed. It starts switched
+off. When on, Reports and Home also show profit after expenses. Stock bought to sell is not an expense here: its cost is
+already taken out of profit when it is sold.
+
+## Excel files by category
+
+Inventory, **Excel: get or import** can get one category or all of them. When a file is brought back in, pick
+**Category to import** to save only that part. Reports, **Export sales and profit data** also asks for a category.
+A blank cost never erases a cost the app already has.
+
 ## Open sacks: how mistakes are caught
 
 Nobody weighs every sack at closing. Instead:
@@ -170,12 +210,14 @@ lib/
   core/theme.dart           burgundy palette, IBM Plex fonts, input style
   core/clues.dart           likely causes of a weight difference
   core/forecast.dart        the loss forecast
+  core/version.dart         the version shown in Settings, kept the same as pubspec.yaml
   core/format.dart          pesos (stored as centavos), kilos (stored as grams), dates
   data/db.dart              SQLite tables, updates between table versions, backup and restore
   data/backup_service.dart  daily automatic copies and the backup reminder
   data/models.dart          Product, Sale, SaleItem, CartLine, report rows
   data/catalog_repo.dart    categories, brands, products, prices, brand filter
-  data/stock_repo.dart      restock and losses
+  data/stock_repo.dart      restock, losses and stock corrections
+  data/expense_repo.dart    expenses, kept apart from sales
   data/sack_repo.dart       open sacks, checks, the trail, and weight differences
   data/sales_repo.dart      complete, fix and void sales (sales are never deleted)
   data/report_repo.dart     profit summary, profit by group, daily profit, losses, stock value
@@ -197,16 +239,18 @@ tool/                       make_key.ps1 and release.ps1, started by the two .cm
 
 ## Rules the code keeps
 
-- Stock is never typed in. It is the sum of stock movements (restock, sale, open sack, loss, fix, void, stock count, weight difference).
-- Medicines can come in boxes and strips. Stock is still counted in pieces: a box of 100 adds 100, and selling a strip of 10 takes 10.
-  The cost of the biggest pack is what is kept, so a box that does not divide evenly still costs the right amount.
+- Pages stay open behind the one on screen, so filters and searches last until the app closes. A hidden page reloads when shown.
+- Stock is never typed over. It is the sum of stock movements (restock, sale, open sack, loss, fix, void, correction, weight difference).
+- Medicines can come in boxes or bottles. Stock is still counted in pieces or ml: a box of 100 adds 100.
+  The cost of the box is what is kept, so a box that does not divide evenly still costs the right amount.
 - Duplicates: a product code is used once, a repeated product name asks first, a GCash reference is accepted once
   (unless its sale was voided), and the same delivery within 10 minutes asks first. A restock or loss can be undone once.
 - Sack or Piece can change until the first sale or loss. After that, "Replace this product" makes a corrected one.
 - Each sale line keeps its own price, cost, category, brand and animal, so past profit stays right after edits.
 - A fixed sale keeps its first version. A voided sale stays in the list but is not counted.
 - Settings, Delete inventory removes every product and its stock; Clear all sales removes every sale, receipt and its profit.
-  Both ask twice (hold 3 seconds, then type `delete-inventory` or `delete-sales`), are refused while a sale is open,
+  Clear all data removes everything recorded, also losses, expenses, brands and imported profit; settings and categories stay.
+  All three ask twice (hold 3 seconds, then type `delete-inventory`, `delete-sales` or `delete-everything`), are refused while a sale is open,
   copy all data first, and then shrink the data file (`VACUUM`).
 - Whole sacks and pieces can be sold below zero as a reservation. A sack can only be opened when one is in stock.
 - Errors are pop-ups that stay until X (`showProblem`). Successes show at the top for 2 seconds (`toast`), or 5 with Undo.
@@ -223,6 +267,8 @@ flutter test
 `store_test.dart` runs the real sales, sack, difference and backup code against a real database.
 `open_sales_test.dart` covers the three open sales, including a restart in the middle.
 `duplicates_test.dart` covers repeated names, payments, deliveries and undo, and changing Sack to Piece.
-`packs_test.dart` covers boxes, strips and pieces.
-`delete_inventory_test.dart` covers deleting the inventory and its two checks.
+`packs_test.dart` covers boxes, pieces, ml and bottles.
+`v14_test.dart` covers discounts, finding a sale, stock corrections, low stock, expenses and the move from version 1.1.
+`no_cost_test.dart` covers products with no cost yet, and importing one category.
+`delete_inventory_test.dart` covers deleting the inventory, the sales or everything, and the two checks.
 `clues_test.dart` covers the clue finder, the forecast and Excel dates. Run them before every release.

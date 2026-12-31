@@ -50,7 +50,9 @@ class _DataViewState<T> extends State<DataView<T>> {
   @override
   Widget build(BuildContext context) {
     final v = context.select<AppState, int>((s) => s.version);
-    if (_future == null || v != _version || !listEquals(_deps, widget.deps)) {
+    // A page nobody is looking at keeps its last data and catches up when it is shown.
+    final shown = TickerMode.valuesOf(context).enabled;
+    if (_future == null || (shown && (v != _version || !listEquals(_deps, widget.deps)))) {
       _version = v;
       _deps = List.of(widget.deps);
       _future = _load();
@@ -79,6 +81,26 @@ class _DataViewState<T> extends State<DataView<T>> {
       },
     );
   }
+}
+
+/// A row that stays at the top while the list under it scrolls, such as column names.
+class PinnedHeader extends SliverPersistentHeaderDelegate {
+  PinnedHeader({required this.height, required this.child, this.color = C.canvas});
+
+  final double height;
+  final Color color;
+  final Widget child;
+
+  @override
+  double get minExtent => height;
+  @override
+  double get maxExtent => height;
+  @override
+  bool shouldRebuild(PinnedHeader oldDelegate) => true;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) =>
+      SizedBox.expand(child: Material(color: color, elevation: overlapsContent ? 1 : 0, shadowColor: C.shadow, child: child));
 }
 
 /// A flat white panel with a 1 px border.
@@ -243,6 +265,10 @@ class StatusChip extends StatelessWidget {
   }
 }
 
+/// Marks a product or sale whose cost is not recorded. Staff pages only: the Sell page
+/// and receipts are seen by customers.
+const noCostChip = StatusChip('No cost', kind: ChipKind.warn, icon: Icons.hourglass_empty);
+
 /// Stock as plain words: "5 sacks + 10 kg", "2 boxes + 3 pieces" or "nothing".
 String stockText(Product p) {
   if (p.stockUnits == 0 && p.stockGrams == 0) return 'nothing';
@@ -254,16 +280,15 @@ String stockText(Product p) {
 /// Stock in words, such as "18 sacks + 22.5 kg open" or "Only 3 sacks left".
 /// [compact] is the one-line version for the small cards in Sell: "3 sacks + 7 kg".
 Widget stockStatus(Product p, {bool compact = false}) {
-  final unitWord = p.isSack ? 'sack' : 'piece';
-  String units(int n) => p.hasPacks ? p.packWords(n, short: compact) : '$n $unitWord${n == 1 ? '' : 's'}';
+  String units(int n) => p.isSack ? packCount('sack', n) : p.packWords(n, short: compact && p.hasPacks);
   final open = p.isSack && p.stockGrams > 0 ? ' + ${kg(p.stockGrams)}${compact ? '' : ' open'}' : '';
   // Sold before it arrived, so it is owed to a customer.
   if (p.stockUnits < 0) return StatusChip('Reserved: ${units(-p.stockUnits)}$open', kind: ChipKind.warn);
   if (p.stockUnits == 0 && p.stockGrams <= 0) return const StatusChip('Out of stock', kind: ChipKind.bad);
   if (p.stockUnits <= 0) {
-    return StatusChip('No ${unitWord}s left$open', kind: ChipKind.bad);
+    return StatusChip('No sacks left$open', kind: ChipKind.bad);
   }
-  if (p.reorderLevel > 0 && p.stockUnits <= p.reorderLevel) {
+  if (p.isLow) {
     return StatusChip(compact ? '${units(p.stockUnits)}$open' : 'Only ${units(p.stockUnits)} left$open', kind: ChipKind.warn);
   }
   return Text('${units(p.stockUnits)}$open',
@@ -524,13 +549,20 @@ class SackLevel extends StatelessWidget {
 
 /// Search plus category, animal and brand filters. All filters combine.
 class FilterBar extends StatefulWidget {
-  const FilterBar({super.key, required this.filter, required this.onChanged, required this.categories, required this.brands, required this.noBrandCount});
+  const FilterBar({super.key, required this.filter, required this.onChanged, required this.categories, required this.brands, required this.noBrandCount, this.noCostCount = 0, this.lowCount, this.outCount});
 
   final ProductFilter filter;
   final ValueChanged<ProductFilter> onChanged;
   final List<Category> categories;
   final List<Brand> brands;
   final int noBrandCount;
+
+  /// Shows a "No cost yet" filter when above zero.
+  final int noCostCount;
+
+  /// Show the "Low stock" and "No stock" filters when given.
+  final int? lowCount;
+  final int? outCount;
 
   @override
   State<FilterBar> createState() => _FilterBarState();
@@ -546,6 +578,18 @@ class _FilterBarState extends State<FilterBar> {
     _typing = Timer(const Duration(milliseconds: 220), () {
       if (mounted) widget.onChanged(widget.filter.copyWith(search: t));
     });
+  }
+
+  @override
+  void didUpdateWidget(FilterBar old) {
+    super.didUpdateWidget(old);
+    // Cleared from outside, such as "Clear" on the pinned row.
+    if (widget.filter.search.isEmpty && old.filter.search.isNotEmpty && _search.text.isNotEmpty) {
+      _typing?.cancel();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.filter.search.isEmpty) _search.clear();
+      });
+    }
   }
 
   @override
@@ -616,7 +660,29 @@ class _FilterBarState extends State<FilterBar> {
           ],
           onSelect: (v) => widget.onChanged(v == null ? widget.filter.copyWith(clearBrand: true) : widget.filter.copyWith(brandId: v)),
         ),
-        if (!f.isEmpty)
+        if (widget.lowCount != null)
+          FilterChip(
+            label: Text('Low stock (${widget.lowCount})'),
+            selected: f.low,
+            selectedColor: C.blush,
+            onSelected: (v) => widget.onChanged(widget.filter.copyWith(low: v)),
+          ),
+        if (widget.outCount != null)
+          FilterChip(
+            label: Text('No stock (${widget.outCount})'),
+            selected: f.out,
+            selectedColor: C.blush,
+            onSelected: (v) => widget.onChanged(widget.filter.copyWith(out: v)),
+          ),
+        if (widget.noCostCount > 0 || f.noCost)
+          FilterChip(
+            label: Text('No cost yet (${widget.noCostCount})'),
+            selected: f.noCost,
+            selectedColor: C.blush,
+            onSelected: (v) => widget.onChanged(widget.filter.copyWith(noCost: v)),
+          ),
+        if (!f.isEmpty) ...[
+          const StatusChip('Filters on', kind: ChipKind.accent, icon: Icons.filter_alt),
           TextButton.icon(
             onPressed: () {
               _typing?.cancel();
@@ -626,6 +692,7 @@ class _FilterBarState extends State<FilterBar> {
             icon: const Icon(Icons.close),
             label: const Text('Clear'),
           ),
+        ],
       ],
     );
   }
@@ -633,13 +700,18 @@ class _FilterBarState extends State<FilterBar> {
 
 /// Loads categories, brands and the no-brand count for a [FilterBar].
 class FilterData {
-  FilterData(this.categories, this.brands, this.noBrandCount);
+  FilterData(this.categories, this.brands, this.noBrandCount, this.noCostCount, this.low, this.out);
   final List<Category> categories;
   final List<Brand> brands;
   final int noBrandCount;
+  final int noCostCount;
+  final int low;
+  final int out;
 
-  static Future<FilterData> load(AppState s) async =>
-      FilterData(await s.catalog.categories(), await s.catalog.brands(), await s.catalog.countNoBrand());
+  static Future<FilterData> load(AppState s) async {
+    final (low, out) = await s.catalog.countLowOut();
+    return FilterData(await s.catalog.categories(), await s.catalog.brands(), await s.catalog.countNoBrand(), await s.catalog.countNoCost(), low, out);
+  }
 }
 
 /// Says what is missing, and offers the way to fix it when there is one.

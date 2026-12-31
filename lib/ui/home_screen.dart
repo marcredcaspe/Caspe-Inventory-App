@@ -10,13 +10,14 @@ import '../data/settings_repo.dart';
 import '../state/app_state.dart';
 import 'inventory/product_screen.dart';
 import 'inventory/sacks_screen.dart';
+import 'inventory/waiting_cost_screen.dart';
 import 'sell/sale_tabs.dart';
 import 'settings/settings_screen.dart';
 import 'settings/update_settings.dart';
 import 'widgets.dart';
 
 class _HomeData {
-  _HomeData(this.today, this.month, this.days, this.low, this.lowCount, this.openSacks, this.toCheck, this.differences);
+  _HomeData(this.today, this.month, this.days, this.low, this.lowCount, this.openSacks, this.toCheck, this.differences, this.expensesC);
   final ProfitSummary today;
   final ProfitSummary month;
   final List<DayProfit> days;
@@ -25,6 +26,7 @@ class _HomeData {
   final int openSacks;
   final int toCheck;
   final int differences;
+  final int expensesC; // this month, when expenses are turned on
 }
 
 /// Profit today, split by sack and retail, updated right after every sale.
@@ -49,6 +51,7 @@ class HomeScreen extends StatelessWidget {
       sacks.length,
       left <= 0 ? 0 : (waiting < left ? waiting : left),
       await s.sacks.openDifferences(),
+      s.expensesOn ? await s.expenses.totalC(monthStart, tomorrow) : 0,
     );
   }
 
@@ -57,6 +60,7 @@ class HomeScreen extends StatelessWidget {
     final s = context.watch<AppState>();
     final now = DateTime.now();
     return DataView<_HomeData>(
+      deps: [startOfDay(now)], // a new day starts at zero, even if the app stayed open
       load: () => _load(s),
       builder: (context, d) {
         final t = d.today;
@@ -129,6 +133,9 @@ class HomeScreen extends StatelessWidget {
               Text(peso(d.month.profitC), style: monoStyle(size: 30, weight: FontWeight.w600, color: C.wine900)),
               Text('Sacks ${peso(d.month.sackProfitC)}, retail ${peso(d.month.retailProfitC)}, losses ${peso(d.month.lossesC)}',
                   style: const TextStyle(fontSize: 13, color: C.text2)),
+              if (s.expensesOn)
+                Text('After ${peso(d.expensesC)} in expenses: ${peso(d.month.afterLossesC - d.expensesC)}',
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
               const SizedBox(height: 12),
               SizedBox(height: 120, child: _DailyBars(days: d.days)),
             ]),
@@ -137,7 +144,8 @@ class HomeScreen extends StatelessWidget {
           final reorder = Panel(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              H2('Reorder soon', trailing: Text('${d.lowCount}', style: monoStyle(size: 15, color: C.text2))),
+              H2('Reorder soon (${d.lowCount})',
+                  trailing: TextButton(onPressed: () => s.showStock(low: true, out: true), child: const Text('See all'))),
               const SizedBox(height: 8),
               if (d.low.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('Nothing is running low.', style: TextStyle(color: C.text2))),
               for (final p in d.low)
@@ -149,7 +157,7 @@ class HomeScreen extends StatelessWidget {
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                          Text('Alert at ${p.reorderLevel}', style: const TextStyle(fontSize: 13, color: C.text2)),
+                          Text('Low at ${p.isSack ? packCount('sack', p.lowLevel) : p.packWords(p.lowLevel)}', style: const TextStyle(fontSize: 13, color: C.text2)),
                         ]),
                       ),
                       stockStatus(p),
@@ -195,6 +203,22 @@ class HomeScreen extends StatelessWidget {
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SacksScreen(tab: d.toCheck == 0 && d.differences > 0 ? 2 : 0))),
             ),
           );
+
+          final noCost = d.month.noCostC == 0
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Panel(
+                    padding: EdgeInsets.zero,
+                    child: ListTile(
+                      minVerticalPadding: 14,
+                      title: const Text('No cost yet', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+                      subtitle: Text('${peso(d.month.noCostC)} sold this month is not in profit'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WaitingCostScreen())),
+                    ),
+                  ),
+                );
 
           final header = Row(children: [
             const PigSticker(size: 52),
@@ -246,12 +270,13 @@ class HomeScreen extends StatelessWidget {
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(flex: 3, child: month),
                   const SizedBox(width: 16),
-                  Expanded(flex: 2, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [newSale, const SizedBox(height: 16), sacks, const SizedBox(height: 16), reorder])),
+                  Expanded(flex: 2, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [newSale, const SizedBox(height: 16), sacks, noCost, const SizedBox(height: 16), reorder])),
                 ])
               else ...[
                 newSale,
                 const SizedBox(height: 16),
                 sacks,
+                noCost,
                 const SizedBox(height: 16),
                 month,
                 const SizedBox(height: 16),

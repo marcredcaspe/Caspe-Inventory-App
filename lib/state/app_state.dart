@@ -7,6 +7,7 @@ import '../data/catalog_repo.dart';
 import '../data/db.dart';
 import '../data/error_log.dart';
 import '../data/excel_service.dart';
+import '../data/expense_repo.dart';
 import '../data/models.dart';
 import '../data/profit_import.dart';
 import '../data/report_repo.dart';
@@ -24,6 +25,7 @@ class AppState extends ChangeNotifier {
         stock = StockRepo(db),
         sales = SalesRepo(db),
         reports = ReportRepo(db),
+        expenses = ExpenseRepo(db),
         settingsRepo = SettingsRepo(db) {
     excel = ExcelService(catalog);
     pastProfit = ProfitImport(db, catalog);
@@ -35,6 +37,7 @@ class AppState extends ChangeNotifier {
   final StockRepo stock;
   final SalesRepo sales;
   final ReportRepo reports;
+  final ExpenseRepo expenses;
   final SettingsRepo settingsRepo;
   late final ExcelService excel;
   late final ProfitImport pastProfit;
@@ -65,6 +68,18 @@ class AppState extends ChangeNotifier {
   void goTab(String t) {
     tab = t;
     notifyListeners();
+  }
+
+  /// Goes up when all data is replaced or cleared, so the pages open fresh. Their
+  /// filters may point at brands that are gone.
+  int pagesTurn = 0;
+
+  /// Filters for Inventory to open with, set by a link from another page.
+  ProductFilter? inventoryFilter;
+
+  void showStock({bool low = false, bool out = false}) {
+    inventoryFilter = ProductFilter(includeHidden: true, low: low, out: out);
+    goTab('inventory');
   }
 
   int get cartTotalC => sale.totalC;
@@ -187,6 +202,17 @@ class AppState extends ChangeNotifier {
     _keep();
   }
 
+  /// A new price for this line in this sale only. The product keeps its own price.
+  void setPrice(CartLine l, int priceC) {
+    l.unitPriceC = priceC;
+    _keep();
+  }
+
+  void setCustomer(String name) {
+    sale.customer = name.trim();
+    _keep();
+  }
+
   /// Takes a line out. Call what it returns to put the line back.
   VoidCallback removeLine(CartLine l) {
     final from = sale, turn = sale.turn, at = sale.lines.indexOf(l);
@@ -261,9 +287,10 @@ class AppState extends ChangeNotifier {
         for (final l in (m['lines'] as List<dynamic>).cast<Map<String, dynamic>>()) {
           final p = await catalog.product(l['product'] as String);
           if (p == null) continue;
-          x.lines.add(CartLine(product: p, unit: l['unit'] as String, qty: l['qty'] as int, unitPriceC: l['price'] as int, packSize: l['pack'] as int?));
+          x.lines.add(CartLine(product: p, unit: l['unit'] as String, qty: l['qty'] as int, unitPriceC: l['price'] as int, listPriceC: l['list'] as int?, packSize: l['pack'] as int?));
         }
         x.label = m['label'] as String? ?? '';
+        x.customer = m['customer'] as String? ?? '';
         x.startedAt = DateTime.tryParse(m['started'] as String? ?? '');
         x.manualAt = DateTime.tryParse(m['manual'] as String? ?? '');
       }
@@ -290,6 +317,14 @@ class AppState extends ChangeNotifier {
   }
 
   // ---------------- Settings used in several places ----------------
+
+  /// Whether expenses are taken off profit on screen. Off until someone turns it on.
+  bool get expensesOn => settings[K.expensesOn] == '1';
+
+  Future<void> setExpensesOn(bool on) async {
+    await settingsRepo.set(K.expensesOn, on ? '1' : '0');
+    await changed();
+  }
 
   /// Open sacks to check by eye each day, and the waste allowed per sack.
   int get checksPerDay => int.tryParse(settings[K.checksPerDay] ?? '') ?? 3;

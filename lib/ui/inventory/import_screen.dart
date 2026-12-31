@@ -5,8 +5,10 @@ import 'package:provider/provider.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../data/excel_service.dart';
+import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../widgets.dart';
+import 'waiting_cost_screen.dart';
 
 /// Add or update products and prices from an Excel file.
 class ImportScreen extends StatefulWidget {
@@ -17,16 +19,53 @@ class ImportScreen extends StatefulWidget {
 }
 
 class _ImportScreenState extends State<ImportScreen> {
-  ImportCheck? _check;
+  ImportCheck? _all; // the whole file
+  List<Category> _cats = [];
+  String? _getCategory; // for the file to get
+  String? _putCategory; // the part of the file to import
+
+  /// Only the rows of the chosen category.
+  ImportCheck? get _check => _all?.only(_putCategory);
   bool _busy = false;
   RowStatus? _show;
   bool _withStock = false;
 
+  @override
+  void initState() {
+    super.initState();
+    context.read<AppState>().catalog.categories(includeHidden: true).then((c) {
+      if (mounted) setState(() => _cats = c);
+    });
+  }
+
+  String _nameOf(String? id) {
+    for (final c in _cats) {
+      if (c.id == id) return c.name;
+    }
+    return '';
+  }
+
+  Widget _pickCategory(String label, String? value, List<Category> from, ValueChanged<String?> onPick) => SizedBox(
+        width: 280,
+        child: DropdownButtonFormField<String?>(
+          key: ValueKey('$label-$value-${from.length}'),
+          initialValue: from.any((c) => c.id == value) ? value : null,
+          isExpanded: true,
+          decoration: deco(label),
+          items: [
+            const DropdownMenuItem<String?>(value: null, child: Text('All categories')),
+            for (final c in from) DropdownMenuItem<String?>(value: c.id, child: Text(c.name)),
+          ],
+          onChanged: onPick,
+        ),
+      );
+
   Future<void> _template({required bool withStock}) async {
     final s = context.read<AppState>();
-    final bytes = await s.excel.template(withStock: withStock);
+    final bytes = await s.excel.template(withStock: withStock, categoryId: _getCategory);
     if (!mounted) return;
-    await saveFile(context, bytes, withStock ? 'Caspe stock count.xlsx' : 'Caspe products.xlsx');
+    final part = _getCategory == null ? '' : ' ${_nameOf(_getCategory).replaceAll(RegExp(r'[^A-Za-z0-9 ]'), '')}';
+    await saveFile(context, bytes, withStock ? 'Caspe stock count$part.xlsx' : 'Caspe products$part.xlsx');
   }
 
   Future<void> _pick() async {
@@ -36,13 +75,14 @@ class _ImportScreenState extends State<ImportScreen> {
     if (f == null || f.bytes == null) return;
     setState(() {
       _busy = true;
-      _check = null;
+      _all = null;
+      _putCategory = null;
     });
     try {
       final check = await s.excel.check(f.bytes!, f.name);
       if (!mounted) return;
       setState(() {
-        _check = check;
+        _all = check;
         _busy = false;
         _show = null;
         _withStock = check.hasStock;
@@ -69,6 +109,8 @@ class _ImportScreenState extends State<ImportScreen> {
       final saved = await s.excel.apply(check, withStock: _withStock, userId: s.user!.id);
       await s.changed();
       if (!mounted) return;
+      await offerPastSales(context, check.costAdded);
+      if (!mounted) return;
       toast(context, '$saved product${saved == 1 ? '' : 's'} imported successfully');
       Navigator.pop(context);
     } catch (e) {
@@ -85,13 +127,15 @@ class _ImportScreenState extends State<ImportScreen> {
     final toSave = check == null ? 0 : check.count(RowStatus.added, _withStock) + check.count(RowStatus.changed, _withStock);
     final errors = check?.count(RowStatus.error, _withStock) ?? 0;
     return Scaffold(
-      appBar: AppBar(title: const Text('Import products or stock'), backgroundColor: C.surface),
+      appBar: AppBar(title: const Text('Excel: get or import'), backgroundColor: C.surface),
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.all(20), children: [
           Panel(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const H2('Get the file'),
               const Text('It already lists your products. Change it or add rows, and keep the first row as it is.', style: TextStyle(color: C.text2)),
+              const SizedBox(height: 12),
+              _pickCategory('Category to get', _getCategory, _cats, (v) => setState(() => _getCategory = v)),
               const SizedBox(height: 12),
               Wrap(spacing: 12, runSpacing: 8, children: [
                 OutlinedButton(onPressed: () => _template(withStock: false), child: const Text('Products and prices')),
@@ -112,6 +156,12 @@ class _ImportScreenState extends State<ImportScreen> {
           if (check != null) ...[
             const SizedBox(height: 20),
             H2('Check ${check.fileName}'),
+            const SizedBox(height: 8),
+            _pickCategory('Category to import', _putCategory, _cats.where((c) => _all!.rows.any((r) => r.categoryId == c.id)).toList(),
+                (v) => setState(() {
+                      _putCategory = v;
+                      _show = null;
+                    })),
             if (check.hasStock)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -135,6 +185,9 @@ class _ImportScreenState extends State<ImportScreen> {
             if (errors > 0)
               Text('$errors row${errors == 1 ? '' : 's'} with errors will be skipped. Fix them in Excel and import again.',
                   style: const TextStyle(color: C.bad, fontWeight: FontWeight.w600)),
+            if (check.noCost > 0)
+              Text('${check.noCost} product${check.noCost == 1 ? ' has' : 's have'} no cost yet. You can sell ${check.noCost == 1 ? 'it' : 'them'}, and the sales stay out of profit until you add the cost.',
+                  style: const TextStyle(color: C.info, fontWeight: FontWeight.w600)),
             if (check.warned > 0)
               Text('${check.warned} new product${check.warned == 1 ? '' : 's'} may be a duplicate or a mistake. Look for the orange notes.',
                   style: const TextStyle(color: C.warn, fontWeight: FontWeight.w600)),
@@ -173,6 +226,7 @@ class _ImportScreenState extends State<ImportScreen> {
               if (_withStock && r.movesStock) Text(r.stockText, style: const TextStyle(fontSize: 13, color: C.text2)),
               for (final p in r.problems) Text(p, style: const TextStyle(fontSize: 13, color: C.bad)),
               for (final w in r.warnings) Text(w, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: C.warn)),
+              for (final n in r.notes) Text(n, style: const TextStyle(fontSize: 13, color: C.info)),
               if (r.newBrand != null) Text('New brand: ${r.newBrand}', style: const TextStyle(fontSize: 13, color: C.info)),
             ]),
           ),

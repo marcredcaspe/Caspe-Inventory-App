@@ -213,6 +213,7 @@ class _SolveSheetState extends State<_SolveSheet> {
     final bad = g == null || g <= 0 || g > _max;
     final grams = g ?? 0;
     final effect = switch (kind) {
+      'loss' when p.noCost => 'Stock goes down. Its cost is not known yet, so no money is counted.',
       'loss' => '${peso(p.costOfGrams(grams))} at cost comes off profit.',
       'missed_sale' => 'Adds a cash sale of ${peso(((p.kiloPriceC ?? 0) * grams / 1000).round())}, dated when the gap was found.',
       'sale_fixed' => 'Do this after fixing or voiding the wrong sale. Stock stays at the weight on the scale.',

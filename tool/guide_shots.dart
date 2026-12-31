@@ -66,7 +66,7 @@ Future<void> _fill(AppState s, Directory work) async {
   await s.catalog.saveProduct(
       ProductInput(
           code: 'M1', name: 'Vitamins', categoryId: pieces, unit: 'piece', costC: 500, priceC: 700, soldByKilo: false, reorderLevel: 0,
-          initialUnits: 243, stripSize: 10, boxSize: 100, packCostC: 50000, stripPriceC: 6500, boxPriceC: 60000),
+          initialUnits: 243, boxSize: 100, packCostC: 50000, boxPriceC: 60000),
       userId: s.user!.id);
   await s.changed();
 }
@@ -119,7 +119,7 @@ Future<void> _walk(AppState s) async {
   s.goTab('sales');
   await _wait(900);
   await _shot('11_sales');
-  await _tap('T1-000001');
+  await _tap('#1');
   await _shot('12_receipt');
   await _tap('Fix this sale');
   await _shot('13_fix');
@@ -128,7 +128,7 @@ Future<void> _walk(AppState s) async {
   s.goTab('sell');
   await _wait(900);
   await _tap('Vitamins');
-  await _shot('14_box_strip_piece');
+  await _shot('14_box_or_piece');
   await _tap('Add ₱7.00 to the cart');
   await _tap('Charge ₱7.00');
   await _type('Cash received', '5');

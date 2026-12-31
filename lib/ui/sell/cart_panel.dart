@@ -7,6 +7,7 @@ import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../inventory/sack_sheets.dart';
 import '../widgets.dart';
+import 'change_price.dart';
 import 'checkout_screen.dart';
 import 'sale_tabs.dart';
 
@@ -64,9 +65,12 @@ class CartPanel extends StatelessWidget {
           return '${kg(l.qty)} at ${peso(l.unitPriceC)}/kg';
         case 'sack':
           return '${l.qty} sack${l.qty == 1 ? '' : 's'} at ${peso(l.unitPriceC)}';
-        case 'strip':
+        case 'strip': // a sale left open before 1.4
         case 'box':
-          return '${packCount(l.unit, l.qty)} of ${l.packSize} at ${peso(l.unitPriceC)}';
+        case 'bottle':
+          return '${packCount(l.unit, l.qty)} of ${l.packSize}${l.unit == 'bottle' ? ' ml' : ''} at ${peso(l.unitPriceC)}';
+        case 'ml':
+          return '${l.qty} ml at ${peso(l.unitPriceC)}/ml';
         default:
           return '${l.qty} at ${peso(l.unitPriceC)}';
       }
@@ -109,6 +113,8 @@ class CartPanel extends StatelessWidget {
                     background: _swipe(Alignment.centerLeft),
                     secondaryBackground: _swipe(Alignment.centerRight),
                     onDismissed: (_) => _remove(context, s, l),
+                    child: InkWell(
+                    onTap: () => showChangePrice(context, l),
                     child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -121,7 +127,7 @@ class CartPanel extends StatelessWidget {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                           decoration: BoxDecoration(color: l.unit == 'sack' ? C.wine900 : C.blush, borderRadius: BorderRadius.circular(3)),
-                          child: Text(l.unit == 'sack' ? 'Sack' : switch (l.unit) { 'kilo' => 'Kilo', 'strip' => 'Strip', 'box' => 'Box', _ => 'Piece' },
+                          child: Text(l.unit == 'sack' ? 'Sack' : switch (l.unit) { 'kilo' => 'Kilo', 'strip' => 'Strip', 'box' => 'Box', 'bottle' => 'Bottle', 'ml' => 'Ml', _ => 'Piece' },
                               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: l.unit == 'sack' ? Colors.white : C.wine900)),
                         ),
                         const SizedBox(width: 8),
@@ -136,8 +142,16 @@ class CartPanel extends StatelessWidget {
                           IconButton(onPressed: () => s.setQty(l, l.qty + 1), icon: const Icon(Icons.add), tooltip: 'One more'),
                         ],
                       ]),
+                      if (l.discountC > 0)
+                        Text.rich(TextSpan(children: [
+                          TextSpan(text: '${peso(l.listPriceC)} ', style: const TextStyle(decoration: TextDecoration.lineThrough, color: C.text2)),
+                          TextSpan(text: 'Discount ${peso(l.discountC)}', style: const TextStyle(fontWeight: FontWeight.w600, color: C.ok)),
+                        ]), style: const TextStyle(fontSize: 13))
+                      else if (l.unitPriceC > l.listPriceC)
+                        Text('Normal price ${peso(l.listPriceC)}', style: const TextStyle(fontSize: 13, color: C.text2)),
                       if (short != null) Text(short, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: C.warn)),
                     ]),
+                    ),
                     ),
                   );
                 },
@@ -147,6 +161,14 @@ class CartPanel extends StatelessWidget {
         padding: const EdgeInsets.all(20),
         decoration: const BoxDecoration(border: Border(top: BorderSide(color: C.borderSubtle))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (s.sale.discountC > 0)
+            Row(children: [
+              const Expanded(child: Text('Discount', style: TextStyle(color: C.ok, fontWeight: FontWeight.w600))),
+              Text('-${peso(s.sale.discountC)}', style: monoStyle(size: 15, weight: FontWeight.w600, color: C.ok)),
+            ])
+          else if (s.cart.isNotEmpty)
+            const Text('Tap an item to change its price for this sale.', style: TextStyle(fontSize: 13, color: C.text2)),
+          const SizedBox(height: 4),
           Row(children: [
             const Text('Total', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
             const Spacer(),

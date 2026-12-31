@@ -55,7 +55,7 @@ class ReportRepo {
   Future<ProfitSummary> summary(DateTime from, DateTime to) async {
     final args = [dayKey(from), dayKey(to)];
     final r = (await db.rawQuery('''
-      SELECT SUM(sales_c) AS sales_c, SUM(cost_c) AS cost_c, SUM(profit_c) AS profit_c,
+      SELECT SUM(sales_c) AS sales_c, SUM(cost_c) AS cost_c, SUM(profit_c) AS profit_c, SUM(no_cost_c) AS no_cost_c,
         SUM(CASE WHEN bucket = 'sack' THEN profit_c ELSE 0 END) AS sack_c,
         SUM(CASE WHEN bucket = 'retail' THEN profit_c ELSE 0 END) AS retail_c
       FROM profit_lines WHERE day >= ? AND day < ?
@@ -76,6 +76,7 @@ class ReportRepo {
       lossesC: _n(past['l']) - lossValue,
       unexplainedC: await unexplained(from, to),
       importedC: _n(past['p']),
+      noCostC: _n(r['no_cost_c']),
     );
   }
 
@@ -102,7 +103,7 @@ class ReportRepo {
     final List<Map<String, Object?>> rows;
     if (by == GroupBy.payment) {
       rows = await db.rawQuery('''
-        SELECT payment_method AS k, payment_method AS label, SUM(total_c) AS sales_c, SUM(cost_c) AS cost_c, SUM(profit_c) AS profit_c, COUNT(*) AS lines
+        SELECT payment_method AS k, payment_method AS label, SUM(total_c) AS sales_c, SUM(cost_c) AS cost_c, SUM(profit_c) AS profit_c, SUM(no_cost_c) AS no_cost_c, COUNT(*) AS lines
         FROM sales WHERE status = 'completed' AND created_at >= ? AND created_at < ?
         GROUP BY payment_method ORDER BY profit_c DESC
       ''', args);
@@ -119,10 +120,11 @@ class ReportRepo {
         _ => ('l.bucket', 'l.bucket', ''),
       };
       rows = await db.rawQuery('''
-        SELECT $key AS k, $label AS label, SUM(l.sales_c) AS sales_c, SUM(l.cost_c) AS cost_c, SUM(l.profit_c) AS profit_c, SUM(l.lines) AS lines
+        SELECT $key AS k, $label AS label, SUM(l.sales_c) AS sales_c, SUM(l.cost_c) AS cost_c, SUM(l.profit_c) AS profit_c, SUM(l.lines) AS lines,
+          SUM(l.no_cost_c) AS no_cost_c
         FROM profit_lines l $join
         WHERE l.day >= ? AND l.day < ?
-        GROUP BY 1 ORDER BY 5 DESC
+        GROUP BY 1 ORDER BY 5 DESC, 3 DESC
       ''', args);
     }
     return rows.map((r) {
@@ -137,8 +139,50 @@ class ReportRepo {
         costC: _n(r['cost_c']),
         profitC: _n(r['profit_c']),
         lines: _n(r['lines']),
+        noCostC: _n(r['no_cost_c']),
       );
     }).toList();
+  }
+
+  /// Sales of products whose cost was not known, biggest first. [BreakdownRow.lines]
+  /// is how many products are in the group.
+  Future<List<BreakdownRow>> waiting(DateTime from, DateTime to, GroupBy by) async {
+    final (key, label) = switch (by) {
+      GroupBy.brand => ("COALESCE(l.brand_id, '')", "COALESCE(MAX(b.name), 'No brand')"),
+      GroupBy.animal => ("COALESCE(l.animal, '')", "COALESCE(l.animal, '')"),
+      GroupBy.product => ('l.product_id', 'MAX(p.name)'),
+      _ => ("COALESCE(l.category_id, '')", "COALESCE(MAX(c.name), 'No category')"),
+    };
+    final rows = await db.rawQuery('''
+      SELECT $key AS k, $label AS label, SUM(l.no_cost_c) AS c, COUNT(DISTINCT l.product_id) AS n
+      FROM daily_profit l JOIN products p ON p.id = l.product_id
+        LEFT JOIN categories c ON c.id = l.category_id LEFT JOIN brands b ON b.id = l.brand_id
+      WHERE l.no_cost_c > 0 AND l.day >= ? AND l.day < ?
+      GROUP BY 1 ORDER BY 3 DESC
+    ''', [dayKey(from), dayKey(to)]);
+    return [
+      for (final r in rows)
+        BreakdownRow(
+          key: r['k'] as String,
+          label: by == GroupBy.animal ? animalLabel((r['label'] as String).isEmpty ? null : r['label'] as String) : r['label'] as String,
+          salesC: _n(r['c']),
+          costC: 0,
+          profitC: 0,
+          lines: _n(r['n']),
+          noCostC: _n(r['c']),
+        ),
+    ];
+  }
+
+  /// Discounts given, by customer, biggest first: name, how many sales, and how much.
+  /// They are already out of sales and profit.
+  Future<List<(String, int, int)>> discounts(DateTime from, DateTime to) async {
+    final rows = await db.rawQuery('''
+      SELECT COALESCE(MAX(NULLIF(TRIM(customer), '')), 'No name') AS label, COUNT(*) AS n, SUM(discount_c) AS c
+      FROM sales WHERE status = 'completed' AND discount_c > 0 AND created_at >= ? AND created_at < ?
+      GROUP BY lower(TRIM(COALESCE(customer, ''))) ORDER BY c DESC
+    ''', [dayKey(from), dayKey(to)]);
+    return [for (final r in rows) (r['label'] as String, _n(r['n']), _n(r['c']))];
   }
 
   /// Profit per day, or per month when [byMonth] is on. Empty days are filled in.
@@ -249,14 +293,16 @@ class ReportRepo {
   }
 
   /// Every profit line in the range, one per day and product, for the Excel export.
-  Future<List<List<Object?>>> exportLines(DateTime from, DateTime to) async {
+  /// Cost stays blank where some of it is not known yet, and the last column says how
+  /// much was sold that way.
+  Future<List<List<Object?>>> exportLines(DateTime from, DateTime to, {String? categoryId}) async {
     final rows = await db.rawQuery('''
       SELECT l.day, CASE WHEN p.deleted_at IS NULL THEN p.code ELSE substr(p.code, 1, length(p.code) - 9) END AS code,
-        COALESCE(p.name, l.product_name) AS name, c.name AS category, b.name AS brand, l.unit, l.qty, l.sales_c, l.cost_c, l.profit_c
+        COALESCE(p.name, l.product_name) AS name, c.name AS category, b.name AS brand, l.unit, l.qty, l.sales_c, l.cost_c, l.profit_c, l.no_cost_c
       FROM profit_lines l LEFT JOIN products p ON p.id = l.product_id
         LEFT JOIN categories c ON c.id = l.category_id LEFT JOIN brands b ON b.id = l.brand_id
-      WHERE l.day >= ? AND l.day < ? ORDER BY l.day, name
-    ''', [dayKey(from), dayKey(to)]);
+      WHERE l.day >= ? AND l.day < ? ${categoryId == null ? '' : 'AND l.category_id = ?'} ORDER BY l.day, name
+    ''', [dayKey(from), dayKey(to), if (categoryId != null) categoryId]);
     return [
       for (final r in rows)
         [
@@ -268,9 +314,10 @@ class ReportRepo {
           switch (r['unit']) { 'sack' => 'Sack', 'kilo' => 'Kilo', 'piece' => 'Piece', _ => '' },
           r['unit'] == 'kilo' ? _n(r['qty']) / 1000 : _n(r['qty']),
           _n(r['sales_c']) / 100,
-          _n(r['cost_c']) / 100,
+          _n(r['no_cost_c']) == 0 ? _n(r['cost_c']) / 100 : null,
           _n(r['profit_c']) / 100,
           null,
+          _n(r['no_cost_c']) == 0 ? null : _n(r['no_cost_c']) / 100,
         ]
     ];
   }
@@ -281,7 +328,7 @@ class ReportRepo {
     final rows = await db.rawQuery('''
       SELECT ${isBrand ? "COALESCE(p.brand_id, '')" : 'p.category_id'} AS k,
         ${isBrand ? "COALESCE(MAX(b.name), 'No brand')" : 'MAX(c.name)'} AS label,
-        SUM(CASE WHEN p.pack_cost_c IS NOT NULL THEN COALESCE(s.units, 0) * p.pack_cost_c / COALESCE(p.box_size, p.strip_size, 1)
+        SUM(CASE WHEN p.pack_cost_c IS NOT NULL THEN COALESCE(s.units, 0) * p.pack_cost_c / COALESCE(p.box_size, 1)
           ELSE COALESCE(s.units, 0) * p.cost_c END + CASE WHEN p.unit = 'sack' AND p.sack_weight_g > 0
           THEN COALESCE(s.grams, 0) * p.cost_c / p.sack_weight_g ELSE 0 END) AS value_c,
         COUNT(*) AS lines

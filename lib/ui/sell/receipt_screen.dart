@@ -158,6 +158,11 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                 Panel(
                   color: C.okBg,
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    if (sale.dayNo != null) ...[
+                      Text('Sale #${sale.dayNo}', style: monoStyle(size: 44, weight: FontWeight.w600, color: C.wine900)),
+                      const Text('Use this number to find the sale today.', style: TextStyle(color: C.text2)),
+                      const SizedBox(height: 12),
+                    ],
                     Row(children: [
                       const Icon(Icons.check_circle, color: C.ok),
                       const SizedBox(width: 8),
@@ -170,9 +175,14 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                     Wrap(spacing: 24, runSpacing: 8, children: [
                       _mini('Sales today now', peso(d.today!.salesC), '${d.today!.receipts} receipts'),
                       _mini('Profit from this sale', peso(sale.profitC), 'Profit today ${peso(d.today!.profitC)}'),
+                      if (sale.discountC > 0) _mini('Discount given', peso(sale.discountC), 'already out of the total'),
+                      if (sale.noCostC > 0) _mini('No cost yet', peso(sale.noCostC), 'in sales, not in profit'),
                     ]),
                   ]),
                 ),
+              if (!widget.justSold && sale.dayNo != null)
+                Text('Sale #${sale.dayNo}', style: monoStyle(size: 28, weight: FontWeight.w600, color: C.wine900)),
+              if (!widget.justSold && sale.noCostC > 0) const Padding(padding: EdgeInsets.symmetric(vertical: 4), child: noCostChip),
               if (sale.isVoided) StatusChip('Voided: ${sale.voidReason ?? ''}', kind: ChipKind.bad),
               if (sale.edited && !sale.isVoided) const StatusChip('Edited', kind: ChipKind.info),
               if (sale.source == 'manual') const Padding(padding: EdgeInsets.only(top: 6), child: StatusChip('Added by hand', kind: ChipKind.warn)),

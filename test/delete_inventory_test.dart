@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:caspe_inventory/data/catalog_repo.dart';
 import 'package:caspe_inventory/data/db.dart';
+import 'package:caspe_inventory/data/expense_repo.dart';
 import 'package:caspe_inventory/data/models.dart';
 import 'package:caspe_inventory/data/report_repo.dart';
 import 'package:caspe_inventory/data/sack_repo.dart';
@@ -161,6 +162,54 @@ void main() {
       expect((await feed()).stockUnits, 2);
       await app.db.delete('stock_movements', where: "type = 'sale'");
       expect((await feed()).stockUnits, 3);
+    });
+
+    test('clearing all data leaves nothing recorded, and the app still works', () async {
+      final e = ExpenseRepo(app);
+      await e.save(day: today, category: 'Salaries', amountC: 500000, userId: user);
+      await catalog.brandByName('GMP');
+      await sales.voidSale((await sales.salesBetween(today, tomorrow)).first, reason: 'Other', userId: user);
+      await sacks.openSack(await feed(), leftovers: Leftovers.keep, userId: user);
+      final categories = await rows('categories');
+      expect(await app.countData(), greaterThan(10));
+
+      await app.clearAll(restartReceipts: false);
+      await app.compact();
+      expect(await app.countData(), 0);
+      // Only these may still hold anything, so a table added later cannot be forgotten.
+      const kept = ['settings', 'users', 'categories', 'android_metadata'];
+      for (final t in await app.db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")) {
+        if (!kept.contains(t['name'])) expect(await rows(t['name'] as String), 0, reason: '${t['name']}');
+      }
+      expect(await rows('categories'), categories);
+      expect((await SettingsRepo(app).all())['store_name'], 'Test');
+      final empty = await reports.summary(today, tomorrow);
+      expect((empty.salesC, empty.profitC, empty.lossesC), (0, 0, 0));
+
+      // The same code works again, stock still follows every change, and receipts carry on.
+      final category = (await catalog.categories()).firstWhere((c) => c.soldBy == 'sack').id;
+      id = await catalog.saveProduct(
+          ProductInput(
+              code: 'A1', name: 'Feed', categoryId: category, unit: 'sack', sackWeightG: 50000, costC: 160000, priceC: 175000,
+              soldByKilo: true, kiloPriceC: 4000, reorderLevel: 1, initialUnits: 5),
+          userId: user);
+      final sale = await sales.completeSale(
+          cart: [CartLine(product: await feed(), unit: 'sack', qty: 1, unitPriceC: 175000)], paymentMethod: 'cash', userId: user);
+      expect((await sales.sale(sale))!.receiptNo, 'T1-000003');
+      expect((await feed()).stockUnits, 4);
+    });
+
+    test('clearing all data can start the receipt numbers over', () async {
+      final p = await feed();
+      await app.clearAll(restartReceipts: true);
+      id = await catalog.saveProduct(
+          ProductInput(
+              code: 'A1', name: 'Feed', categoryId: p.categoryId, unit: 'sack', sackWeightG: 50000, costC: 160000, priceC: 175000,
+              soldByKilo: false, reorderLevel: 1, initialUnits: 5),
+          userId: user);
+      final sale = await sales.completeSale(
+          cart: [CartLine(product: await feed(), unit: 'sack', qty: 1, unitPriceC: 175000)], paymentMethod: 'cash', userId: user);
+      expect((await sales.sale(sale))!.receiptNo, 'T1-000001');
     });
 
     test('the sold stock can be put back', () async {

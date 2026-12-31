@@ -49,6 +49,7 @@ class GapPicker extends StatelessWidget {
     ];
     final result = switch (choice.outcome) {
       GapOutcome.later => 'No loss is recorded. It goes to Differences, where you can trace it.',
+      GapOutcome.loss when product.noCost => 'Recorded as a loss. Its cost is not known yet, so no money is counted.',
       GapOutcome.loss => 'Recorded as a loss: ${peso(product.costOfGrams(g))} at cost.',
       GapOutcome.missedSale => 'Adds a missed cash sale of ${kg(g)} for ${peso(((product.kiloPriceC ?? 0) * g / 1000).round())}. Not a loss.',
       GapOutcome.accept => 'Stock goes up by ${kg(g)}.',

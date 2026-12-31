@@ -67,7 +67,8 @@ class ReceiptService {
     out.add(RLine('ACKNOWLEDGMENT RECEIPT', align: RAlign.center, bold: true));
     out.add(RLine(rule));
     out.add(RLine(pair('No. ${sale.receiptNo}', timeLabel(sale.createdAt), width)));
-    out.add(RLine(dateLabel(sale.createdAt)));
+    out.add(RLine(sale.dayNo == null ? dateLabel(sale.createdAt) : pair(dateLabel(sale.createdAt), '#${sale.dayNo}', width)));
+    if ((sale.customer ?? '').isNotEmpty) out.add(RLine('For ${sale.customer}'));
     if (reprint) out.add(RLine('REPRINT', align: RAlign.center, bold: true));
     if (sale.isVoided) out.add(RLine('*** VOIDED: ${sale.voidReason ?? ''} ***', align: RAlign.center, bold: true));
     if (sale.edited) out.add(RLine('(Corrected)', align: RAlign.center));
@@ -75,9 +76,13 @@ class ReceiptService {
     for (final i in items) {
       out.add(RLine(i.productName, bold: true));
       out.add(RLine(pair('  ${_qtyText(i)} ${_unitPrice(i)}', money(i.totalC), width)));
+      if (i.discountC > 0) {
+        out.add(RLine('  Was ${money(i.listPriceC ?? 0)}, saved ${money(i.discountC)}'));
+      }
     }
     out.add(RLine(rule));
     out.add(RLine(pair('TOTAL', 'P${money(sale.totalC)}', width), bold: true, big: false));
+    if (sale.discountC > 0) out.add(RLine(pair('You saved', money(sale.discountC), width)));
     out.add(RLine(pair('Paid by', paymentLabel(sale.paymentMethod), width)));
     if (sale.paymentMethod == 'cash' && sale.tenderedC != null) {
       out.add(RLine(pair('Cash', money(sale.tenderedC!), width)));

@@ -11,11 +11,13 @@ import 'package:provider/provider.dart';
 
 import '../../core/format.dart';
 import '../../core/theme.dart';
+import '../../core/version.dart';
 import '../../data/backup_service.dart';
 import '../../data/error_log.dart';
 import '../../data/printer.dart';
 import '../../data/settings_repo.dart';
 import '../../state/app_state.dart';
+import '../expenses_screen.dart';
 import '../widgets.dart';
 import 'catalog_settings.dart';
 import 'delete_inventory.dart';
@@ -42,13 +44,14 @@ class SettingsScreen extends StatelessWidget {
         );
     final tiles = [
       tile(Icons.storefront_outlined, 'Store and receipt', '${st[K.storeName] ?? ''}, device ${st[K.deviceCode] ?? 'T1'}', const _StoreSettings()),
+      tile(Icons.payments_outlined, 'Expenses', s.expensesOn ? 'Taken out of profit' : 'Not taken out of profit', const ExpensesScreen()),
       tile(Icons.scale_outlined, 'Open sack checks', '${s.checksPerDay} a day, ${kg(s.allowanceG)} waste allowed', const _SackSettings()),
       tile(Icons.category_outlined, 'Categories', 'Add, rename, reorder or hide', const CategorySettings()),
       tile(Icons.sell_outlined, 'Brands', 'Add, rename or hide', const BrandSettings()),
       tile(Icons.qr_code_2, 'GCash', (st[K.gcashQrPath] ?? '').isEmpty ? 'No QR uploaded yet' : 'QR uploaded', const _GcashSettings()),
       tile(Icons.print_outlined, 'Receipt printer', Printer.describe(st), const PrinterSettings()),
       tile(Icons.backup_outlined, 'Backup and restore', 'Save a copy of all data to a file', const BackupSettings()),
-      tile(Icons.system_update_outlined, 'App updates', 'New versions, and when they install', const UpdateSettings()),
+      tile(Icons.system_update_outlined, 'App updates', 'This is version $appVersion', const UpdateSettings()),
       tile(Icons.bug_report_outlined, 'Problem log', 'Errors the app ran into, to pass on for fixing', const _ProblemLog()),
     ];
     return LayoutBuilder(builder: (context, c) {
@@ -86,9 +89,17 @@ class SettingsScreen extends StatelessWidget {
                 ListTile(
                 leading: const Icon(Icons.delete_forever_outlined, color: C.bad),
                 title: const Text('Delete inventory', style: TextStyle(fontWeight: FontWeight.w600, color: C.bad)),
-                subtitle: const Text('Removes every product and its stock. Sales and profit stay.'),
+                subtitle: const Text('Removes every product and its stock. Sales, profit and recorded losses stay.'),
                 minVerticalPadding: 14,
                 onTap: () => askDeleteInventory(context),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.dangerous_outlined, color: C.bad),
+                  title: const Text('Clear all data', style: TextStyle(fontWeight: FontWeight.w600, color: C.bad)),
+                  subtitle: const Text('Removes everything: products, sales, profit, losses and expenses. Settings and categories stay.'),
+                  minVerticalPadding: 14,
+                  onTap: () => askClearAll(context),
                 ),
               ]),
             ),
@@ -343,7 +354,11 @@ class _GcashSettingsState extends State<_GcashSettings> {
 
 // ---------------- Backup ----------------
 
-String _deleted(Snapshot x) => x.beforeDelete == 'sales' ? 'all sales were cleared' : 'the inventory was deleted';
+String _deleted(Snapshot x) => switch (x.beforeDelete) {
+      'sales' => 'all sales were cleared',
+      'everything' => 'all data was cleared',
+      _ => 'the inventory was deleted',
+    };
 
 /// Save a backup off the tablet, see the automatic daily copies, and restore.
 class BackupSettings extends StatelessWidget {
@@ -363,6 +378,7 @@ class BackupSettings extends StatelessWidget {
       if (copyFirst) await BackupService.dailySnapshot(s.db, s.settingsRepo, force: true);
       await s.db.restoreFrom(path);
       await s.load(); // the backup has its own open sales
+      s.pagesTurn++;
       await s.changed();
       if (!context.mounted) return;
       toast(context, 'Backup restored successfully');

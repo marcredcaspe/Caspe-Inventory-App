@@ -23,10 +23,8 @@ const templateHeaders = [
   'Reorder at',
   'Stock',
   'Open kg',
-  'Pieces per strip',
   'Pieces per box',
   'Cost per box',
-  'Price per strip',
   'Price per box',
   'Boxes in stock',
 ];
@@ -35,14 +33,16 @@ enum RowStatus { added, changed, same, error }
 
 /// One checked row from an Excel file.
 class ImportRow {
-  ImportRow({required this.rowNumber, required this.status, this.input, this.existing, this.problems = const [], this.warnings = const [], this.changes = const [], this.newBrand, this.stockUnits, this.stockGrams});
+  ImportRow({required this.rowNumber, required this.status, this.categoryId, this.input, this.existing, this.problems = const [], this.warnings = const [], this.notes = const [], this.changes = const [], this.newBrand, this.stockUnits, this.stockGrams});
 
   final int rowNumber;
   final RowStatus status;
+  final String? categoryId; // null when the category in the file is not known
   final ProductInput? input;
   final Product? existing;
   final List<String> problems;
   final List<String> warnings; // worth a look, but it can still be imported
+  final List<String> notes; // what is still missing, such as a cost
   final List<String> changes;
   final String? newBrand; // a brand name to create on import
 
@@ -72,6 +72,18 @@ class ImportCheck {
   ImportCheck(this.rows, this.fileName);
   final List<ImportRow> rows;
   final String fileName;
+
+  /// Only the rows of one category, or all of them when it is null.
+  ImportCheck only(String? categoryId) => categoryId == null ? this : ImportCheck(rows.where((r) => r.categoryId == categoryId).toList(), fileName);
+
+  /// Products that will be saved with no cost.
+  int get noCost => rows.where((r) => r.status != RowStatus.error && (r.input?.noCost ?? false)).length;
+
+  /// Products already in the app that get their first cost from this file.
+  List<String> get costAdded => [
+        for (final r in rows)
+          if (r.status == RowStatus.changed && r.existing!.noCost && !r.input!.noCost) r.existing!.id,
+      ];
 
   bool get hasStock => rows.any((r) => r.movesStock);
   int get warned => rows.where((r) => r.status == RowStatus.added && r.warnings.isNotEmpty).length;
@@ -156,8 +168,9 @@ class ExcelService {
 
   /// The template, filled with every current product, so the same file works as a
   /// price list. [withStock] also fills in what is in stock now, for a stock count.
-  Future<Uint8List> template({bool withStock = false}) async {
-    final products = await catalog.products();
+  /// [categoryId] keeps it to one category.
+  Future<Uint8List> template({bool withStock = false, String? categoryId}) async {
+    final products = await catalog.products(ProductFilter(categoryId: categoryId));
     return writeBook([
       (
         'Products',
@@ -170,9 +183,9 @@ class ExcelService {
               p.categoryName ?? '',
               p.brandName ?? '',
               p.animal == null ? '' : animalLabel(p.animal),
-              p.isSack ? 'Sack' : 'Piece',
+              p.isSack ? 'Sack' : (p.isMl ? 'ml' : 'Piece'),
               p.isSack ? (p.sackWeightG ?? 0) / 1000 : '',
-              p.costC / 100,
+              p.noCost ? '' : p.costC / 100,
               p.priceC / 100,
               p.soldByKilo ? 'Yes' : 'No',
               p.soldByKilo ? (p.kiloPriceC ?? 0) / 100 : '',
@@ -180,10 +193,8 @@ class ExcelService {
               // With boxes, whole boxes go in the last column and this holds the loose pieces.
               !withStock ? '' : (p.boxSize != null && p.stockUnits >= 0 ? p.stockUnits % p.boxSize! : p.stockUnits),
               withStock && p.isSack ? p.stockGrams / 1000 : '',
-              p.stripSize ?? '',
               p.boxSize ?? '',
               p.packCostC == null ? '' : p.packCostC! / 100,
-              p.stripPriceC == null ? '' : p.stripPriceC! / 100,
               p.boxPriceC == null ? '' : p.boxPriceC! / 100,
               withStock && p.boxSize != null && p.stockUnits >= 0 ? p.stockUnits ~/ p.boxSize! : '',
             ]
@@ -251,10 +262,13 @@ class ExcelService {
       final unitText = v('Unit').toLowerCase();
       final existing = code.isEmpty ? null : byCode[code.toLowerCase()];
       final unit = unitText.isEmpty && existing != null ? existing.unit : (unitText.startsWith('s') ? 'sack' : 'piece');
+      // "ml" is medicine sold by the ml. Its box is a bottle.
+      final measure = unitText.isEmpty && existing != null ? existing.measure : (unitText.startsWith('ml') ? 'ml' : 'piece');
+      final ml = unit == 'piece' && measure == 'ml';
       if (existing != null && unit != existing.unit) {
         problems.add('Unit cannot change from ${existing.unit} to $unit in a file. Open the product in the app and tap Edit');
       }
-      final warnings = <String>[];
+      final warnings = <String>[], notes = <String>[];
       if (existing == null && name.isNotEmpty) {
         final twin = byName[nameKey(name)], twinRow = seenNames[nameKey(name)];
         if (twin != null) {
@@ -266,7 +280,13 @@ class ExcelService {
       }
       seenNames.putIfAbsent(nameKey(name), () => r + 1);
       final weightG = idx['Sack weight (kg)']! >= 0 ? parseKgToGrams(v('Sack weight (kg)')) : null;
+      // A blank cost, or 0, means nobody knows it yet. A product whose cost the app
+      // already has keeps it.
       var cost = parseMoney(v('Cost'));
+      if (cost == 0) cost = null;
+      final costBlank = v('Cost').isEmpty || parseMoney(v('Cost')) == 0;
+      final keepCost = costBlank && v('Cost per box').isEmpty && existing != null && !existing.noCost;
+      if (keepCost) cost = existing.costC;
       final price = parseMoney(v('Price'));
       final byKilo = _yes(v('Sold by kilo'));
       final kiloPrice = parseMoney(v('Price per kg'));
@@ -280,9 +300,8 @@ class ExcelService {
       if (v('Stock').isNotEmpty && stock == null) problems.add('Stock is not a whole number');
       if (v('Open kg').isNotEmpty && openG == null) problems.add('Open kg is not a number');
 
-
-      // Boxes and strips. A file without these columns leaves them as they are.
-      int? strip, box, packCost, stripPrice, boxPrice;
+      // Boxes and bottles. A file without these columns leaves them as they are.
+      int? box, packCost, boxPrice;
       if (unit == 'piece') {
         int? whole(String h) {
           final n = parseInt(v(h));
@@ -296,28 +315,38 @@ class ExcelService {
           return n;
         }
 
-        if (idx['Pieces per strip']! >= 0 || idx['Pieces per box']! >= 0) {
-          strip = whole('Pieces per strip');
+        if (idx['Pieces per box']! >= 0) {
           box = whole('Pieces per box');
           packCost = amount('Cost per box');
-          stripPrice = amount('Price per strip');
           boxPrice = amount('Price per box');
-          if (strip == 0) strip = null;
           if (box == 0) box = null;
+          if (packCost == 0) packCost = null;
+          // A pack price means nothing until the pack is counted, so it waits.
+          if (box == null && boxPrice != null) {
+            boxPrice = null;
+            notes.add('Price per box is left out until you add Pieces per box');
+          }
+          if (box == null && packCost != null) {
+            packCost = null;
+            notes.add('Cost per box is left out until you add Pieces per box');
+          }
+          if (box != null && boxPrice == null && !ml) notes.add('No price per box yet, so it sells by the piece only');
+          if (box == null && ml) notes.add('Add the ml in one bottle under Pieces per box, so stock shows in bottles');
         } else if (existing != null) {
-          strip = existing.stripSize;
           box = existing.boxSize;
-          stripPrice = existing.stripPriceC;
           boxPrice = existing.boxPriceC;
           if (cost == existing.costC) packCost = existing.packCostC;
         }
-        final big = box ?? strip;
-        if (big == null) {
-          if (packCost != null) problems.add('Cost per box needs Pieces per box');
+        if (box == null) {
+          // Single pieces: there is no pack to work out.
         } else if (packCost == null) {
-          if (cost != null) packCost = cost * big;
+          if (keepCost && existing.hasPacks && existing.bigSize == box && existing.packCostC != null) {
+            packCost = existing.packCostC;
+          } else if (cost != null) {
+            packCost = cost * box;
+          }
         } else {
-          final each = (packCost / big).round();
+          final each = (packCost / box).round();
           if (cost == null) {
             cost = each;
           } else if (cost != each) {
@@ -333,10 +362,12 @@ class ExcelService {
           }
         }
       }
-      if (cost == null) problems.add('Cost is not a number');
+      final noCost = cost == null && costBlank;
+      if (cost == null && !noCost && v('Cost') != formulaMark) problems.add('Cost is not a number');
+      if (noCost) notes.add('No cost yet. Sales are recorded, but not counted as profit');
 
-      if (problems.isNotEmpty || cat == null || cost == null || price == null) {
-        out.add(ImportRow(rowNumber: r + 1, status: RowStatus.error, problems: problems, existing: existing));
+      if (problems.isNotEmpty || cat == null || (cost == null && !noCost) || price == null) {
+        out.add(ImportRow(rowNumber: r + 1, status: RowStatus.error, categoryId: cat?.id, problems: problems, existing: existing));
         continue;
       }
 
@@ -349,7 +380,8 @@ class ExcelService {
         animal: _animalFrom(v('Animal')),
         unit: unit,
         sackWeightG: unit == 'sack' ? (weightG ?? existing?.sackWeightG) : null,
-        costC: cost,
+        costC: cost ?? 0,
+        noCost: noCost,
         priceC: price,
         soldByKilo: unit == 'sack' && byKilo,
         kiloPriceC: unit == 'sack' && byKilo ? kiloPrice : null,
@@ -357,20 +389,19 @@ class ExcelService {
         active: existing?.active ?? true,
         initialUnits: existing == null ? (stock ?? 0) : 0,
         initialGrams: existing == null ? (openG ?? 0) : 0,
-        stripSize: strip,
+        measure: ml ? 'ml' : 'piece',
         boxSize: box,
         packCostC: packCost,
-        stripPriceC: stripPrice,
         boxPriceC: boxPrice,
       );
       final problem = input.problem();
       if (problem != null) {
-        out.add(ImportRow(rowNumber: r + 1, status: RowStatus.error, problems: [problem], existing: existing));
+        out.add(ImportRow(rowNumber: r + 1, status: RowStatus.error, categoryId: cat.id, problems: [problem], existing: existing));
         continue;
       }
 
       if (existing == null) {
-        out.add(ImportRow(rowNumber: r + 1, status: RowStatus.added, input: input, newBrand: newBrand, warnings: warnings));
+        out.add(ImportRow(rowNumber: r + 1, status: RowStatus.added, categoryId: cat.id, input: input, newBrand: newBrand, warnings: warnings, notes: notes));
         continue;
       }
       final changes = <String>[];
@@ -378,19 +409,22 @@ class ExcelService {
       if (existing.categoryId != input.categoryId) changes.add('Category → ${cat.name}');
       if (existing.brandId != input.brandId || newBrand != null) changes.add('Brand → ${brandName.isEmpty ? 'none' : brandName}');
       if (existing.animal != input.animal) changes.add('Animal → ${animalLabel(input.animal)}');
-      if (existing.costC != input.costC) changes.add('Cost ${peso(existing.costC)} → ${peso(input.costC)}');
+      if (existing.noCost && !input.noCost) {
+        changes.add('Cost added: ${peso(input.costC)}');
+      } else if (existing.costC != input.costC) {
+        changes.add('Cost ${peso(existing.costC)} → ${peso(input.costC)}');
+      }
       if (existing.priceC != input.priceC) changes.add('Price ${peso(existing.priceC)} → ${peso(input.priceC)}');
       if ((existing.kiloPriceC ?? 0) != (input.kiloPriceC ?? 0)) {
         changes.add('Per kg ${peso(existing.kiloPriceC ?? 0)} → ${peso(input.kiloPriceC ?? 0)}');
       }
       String each(int? n) => n == null ? 'none' : '$n';
       String cash(int? c) => c == null ? 'none' : peso(c);
-      if (existing.stripSize != input.stripSize) changes.add('Pieces per strip ${each(existing.stripSize)} → ${each(input.stripSize)}');
+      if (existing.measure != input.measure) changes.add(ml ? 'Now sold by the ml' : 'Now sold by the piece');
       if (existing.boxSize != input.boxSize) changes.add('Pieces per box ${each(existing.boxSize)} → ${each(input.boxSize)}');
-      if (existing.packCostC != input.packCostC && existing.costC == input.costC) {
+      if (existing.packCostC != input.packCostC && existing.costC == input.costC && !input.noCost) {
         changes.add('Cost per box ${cash(existing.packCostC)} → ${cash(input.packCostC)}');
       }
-      if (existing.stripPriceC != input.stripPriceC) changes.add('Per strip ${cash(existing.stripPriceC)} → ${cash(input.stripPriceC)}');
       if (existing.boxPriceC != input.boxPriceC) changes.add('Per box ${cash(existing.boxPriceC)} → ${cash(input.boxPriceC)}');
       if (existing.soldByKilo != input.soldByKilo) changes.add(input.soldByKilo ? 'Now sold by the kilo' : 'No longer sold by the kilo');
       if (existing.reorderLevel != input.reorderLevel) changes.add('Reorder at ${existing.reorderLevel} → ${input.reorderLevel}');
@@ -398,6 +432,8 @@ class ExcelService {
       out.add(ImportRow(
         rowNumber: r + 1,
         status: changes.isEmpty ? RowStatus.same : RowStatus.changed,
+        categoryId: cat.id,
+        notes: notes,
         input: input,
         existing: existing,
         changes: changes,

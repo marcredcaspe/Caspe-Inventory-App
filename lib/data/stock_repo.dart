@@ -15,6 +15,9 @@ const lossReasons = [
 
 const servingWaste = 'Serving waste';
 
+/// How a count typed by hand is saved. It is not a loss and does not change profit.
+const stockCorrected = 'Stock corrected';
+
 /// Writes one stock movement. Triggers keep stock_totals in step with it.
 Future<void> insertMove(DatabaseExecutor t,
     {required String productId,
@@ -61,22 +64,23 @@ class StockRepo {
   }
 
   /// Adds sacks or pieces. A new cost updates the product and goes in price history.
-  /// For a product with packs, [packCostC] is the cost of the biggest one.
-  Future<void> restock(Product p, {required int units, required int costC, int? packCostC, required String userId, String? note}) async {
-    final value = packCostC == null ? units * costC : (packCostC * units / p.bigSize).round();
+  /// For a product with packs, [packCostC] is the cost of the biggest one. A null
+  /// [costC] means the cost is still not known.
+  Future<void> restock(Product p, {required int units, required int? costC, int? packCostC, required String userId, String? note}) async {
+    final value = costC == null ? 0 : packCostC == null ? units * costC : (packCostC * units / p.bigSize).round();
     await db.transaction((t) async {
       final now = nowIso();
       await insertMove(t, productId: p.id, type: 'restock', units: units, valueC: value, reason: 'Restock', note: note, userId: userId, at: now);
       if (packCostC != null && packCostC != p.packCostC) {
         await t.update('products', {'pack_cost_c': packCostC, 'updated_at': now}, where: 'id = ?', whereArgs: [p.id]);
       }
-      if (costC != p.costC) {
-        await t.update('products', {'cost_c': costC, 'updated_at': now}, where: 'id = ?', whereArgs: [p.id]);
+      if (costC != null && (p.noCost || costC != p.costC)) {
+        await t.update('products', {'cost_c': costC, 'no_cost': 0, 'updated_at': now}, where: 'id = ?', whereArgs: [p.id]);
         await t.insert('price_history', {
           'id': newId(),
           'product_id': p.id,
           'field': 'cost',
-          'old_c': p.costC,
+          'old_c': p.noCost ? null : p.costC,
           'new_c': costC,
           'source': 'restock',
           'user_id': userId,
@@ -101,6 +105,38 @@ class StockRepo {
     await insertMove(db,
         productId: p.id, type: 'loss', units: -units, grams: -grams, valueC: -value, reason: reason, note: note, userId: userId);
     return value;
+  }
+
+  /// Makes the stock match what is really there. [units] is the full count in sacks,
+  /// pieces or ml. The change stays in the product's history. Returns the difference.
+  Future<int> correct(Product p, int units, {String? note, required String userId}) {
+    return db.transaction((t) async {
+      final r = await t.query('stock_totals', where: 'product_id = ?', whereArgs: [p.id]);
+      final diff = units - (r.isEmpty ? 0 : (r.first['units'] as num).toInt());
+      if (diff != 0) {
+        await insertMove(t,
+            productId: p.id, type: 'adjust', units: diff, valueC: p.costOfUnits(diff), reason: stockCorrected, note: note, userId: userId);
+      }
+      return diff;
+    });
+  }
+
+  /// Corrections made by hand in a range, newest first.
+  Future<List<StockFix>> corrections(DateTime from, DateTime to) async {
+    final rows = await db.rawQuery('''
+      SELECT p.*, m.units AS fix_units, m.note AS fix_note, m.created_at AS fix_at
+      FROM stock_movements m JOIN products p ON p.id = m.product_id
+      WHERE m.type = 'adjust' AND m.reason = ? AND m.created_at >= ? AND m.created_at < ?
+      ORDER BY m.created_at DESC
+    ''', [stockCorrected, dayKey(from), dayKey(to)]);
+    return [
+      for (final r in rows)
+        StockFix(
+            product: Product.fromRow(r),
+            units: (r['fix_units'] as num).toInt(),
+            note: r['fix_note'] as String?,
+            at: DateTime.parse(r['fix_at'] as String)),
+    ];
   }
 
   /// Undo a loss or a restock: writes the opposite movement. Works once; returns
