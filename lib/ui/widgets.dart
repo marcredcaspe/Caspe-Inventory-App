@@ -17,6 +17,11 @@ import '../data/db.dart';
 import '../data/error_log.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
+import 'text_scale.dart';
+
+/// Wide enough for the tablet layout, with the cart beside the products. Bigger text
+/// needs a little more room, but an 8-inch tablet still fits at every size.
+bool isWide(BuildContext context, double width) => width >= 600 + context.grow(240);
 
 /// Loads data and loads it again whenever the app's data changes (after any write)
 /// or when [deps] change. Keeps showing the last result while reloading.
@@ -211,11 +216,12 @@ enum ChipKind { ok, warn, bad, info, quiet, accent }
 
 /// Status is always an icon plus words, never colour alone.
 class StatusChip extends StatelessWidget {
-  const StatusChip(this.text, {super.key, this.kind = ChipKind.quiet, this.icon});
+  const StatusChip(this.text, {super.key, this.kind = ChipKind.quiet, this.icon, this.lines = 1});
 
   final String text;
   final ChipKind kind;
   final IconData? icon;
+  final int lines;
 
   @override
   Widget build(BuildContext context) {
@@ -259,7 +265,7 @@ class StatusChip extends StatelessWidget {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(icon ?? ic, size: 14, color: fg),
         const SizedBox(width: 4),
-        Flexible(child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg), overflow: TextOverflow.ellipsis)),
+        Flexible(child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg), maxLines: lines, overflow: TextOverflow.ellipsis)),
       ]),
     );
   }
@@ -289,7 +295,7 @@ Widget stockStatus(Product p, {bool compact = false}) {
     return StatusChip('No sacks left$open', kind: ChipKind.bad);
   }
   if (p.isLow) {
-    return StatusChip(compact ? '${units(p.stockUnits)}$open' : 'Only ${units(p.stockUnits)} left$open', kind: ChipKind.warn);
+    return StatusChip('${compact ? '' : 'Low: '}${units(p.stockUnits)}$open', kind: ChipKind.warn, lines: compact ? 1 : 2);
   }
   return Text('${units(p.stockUnits)}$open',
       maxLines: compact ? 1 : null, overflow: compact ? TextOverflow.ellipsis : null, style: const TextStyle(fontSize: 14, color: C.text2));
@@ -402,7 +408,7 @@ class _Banner extends StatelessWidget {
           shadowColor: C.shadow,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: const BorderSide(color: C.ok)),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
+            constraints: BoxConstraints(maxWidth: context.grow(560)),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -549,7 +555,7 @@ class SackLevel extends StatelessWidget {
 
 /// Search plus category, animal and brand filters. All filters combine.
 class FilterBar extends StatefulWidget {
-  const FilterBar({super.key, required this.filter, required this.onChanged, required this.categories, required this.brands, required this.noBrandCount, this.noCostCount = 0, this.lowCount, this.outCount});
+  const FilterBar({super.key, required this.filter, required this.onChanged, required this.categories, required this.brands, required this.noBrandCount, this.noCostCount = 0, this.lowCount, this.outCount, this.compact = false});
 
   final ProductFilter filter;
   final ValueChanged<ProductFilter> onChanged;
@@ -563,6 +569,9 @@ class FilterBar extends StatefulWidget {
   /// Show the "Low stock" and "No stock" filters when given.
   final int? lowCount;
   final int? outCount;
+
+  /// Only the search box, with the other filters behind a button. For small screens.
+  final bool compact;
 
   @override
   State<FilterBar> createState() => _FilterBarState();
@@ -603,7 +612,7 @@ class _FilterBarState extends State<FilterBar> {
     // A value that is no longer in the list (a hidden brand) falls back to "All".
     final known = items.any((i) => i.value == value);
     return ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: 150, maxWidth: 240),
+      constraints: BoxConstraints(minWidth: 150, maxWidth: context.grow(240)),
       child: DropdownButtonFormField<String?>(
         key: ValueKey('$label-$value'),
         initialValue: known ? value : null,
@@ -615,83 +624,144 @@ class _FilterBarState extends State<FilterBar> {
     );
   }
 
+  Widget _searchBox() => TextField(
+        controller: _search,
+        decoration: deco('Search name, code or brand', prefix: const Icon(Icons.search)),
+        textInputAction: TextInputAction.search,
+        onChanged: _onSearch,
+      );
+
+  void _clear() {
+    _typing?.cancel();
+    _search.clear();
+    widget.onChanged(ProductFilter(includeHidden: widget.filter.includeHidden));
+  }
+
+  /// The filters on their own sheet, for small screens. They work at once.
+  Future<void> _openFilters() => showFormSheet<void>(
+        context,
+        StatefulBuilder(
+          builder: (ctx, setLocal) {
+            void pick(ProductFilter f) {
+              widget.onChanged(f);
+              setLocal(() {});
+              // The bar gets the new filter on the next frame; draw the sheet again after it.
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (ctx.mounted) setLocal(() {});
+              });
+            }
+
+            return SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  const Expanded(child: H2('Show only')),
+                  if (!widget.filter.isEmpty)
+                    TextButton(
+                        onPressed: () {
+                          _clear();
+                          Navigator.pop(ctx);
+                        },
+                        child: const Text('Clear')),
+                  FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
+                ]),
+                const SizedBox(height: 16),
+                for (final w in _filters(pick)) Padding(padding: const EdgeInsets.only(bottom: 12), child: w),
+              ]),
+            );
+          },
+        ),
+      );
+
+  List<Widget> _filters(ValueChanged<ProductFilter> pick) {
+    final f = widget.filter;
+    return [
+      _drop(
+        label: 'Category',
+        value: f.categoryId,
+        items: [
+          const DropdownMenuItem<String?>(value: null, child: Text('All categories')),
+          for (final c in widget.categories) DropdownMenuItem<String?>(value: c.id, child: Text('${c.name} (${c.productCount})', overflow: TextOverflow.ellipsis)),
+        ],
+        onSelect: (v) => pick(v == null ? widget.filter.copyWith(clearCategory: true) : widget.filter.copyWith(categoryId: v)),
+      ),
+      _drop(
+        label: 'Animal',
+        value: f.animal,
+        items: [
+          const DropdownMenuItem<String?>(value: null, child: Text('All animals')),
+          for (final a in animals) DropdownMenuItem<String?>(value: a, child: Text(animalLabel(a))),
+        ],
+        onSelect: (v) => pick(v == null ? widget.filter.copyWith(clearAnimal: true) : widget.filter.copyWith(animal: v)),
+      ),
+      _drop(
+        label: 'Brand',
+        value: f.brandId,
+        items: [
+          const DropdownMenuItem<String?>(value: null, child: Text('All brands')),
+          for (final b in widget.brands) DropdownMenuItem<String?>(value: b.id, child: Text('${b.name} (${b.productCount})', overflow: TextOverflow.ellipsis)),
+          DropdownMenuItem<String?>(value: noBrand, child: Text('No brand (${widget.noBrandCount})')),
+        ],
+        onSelect: (v) => pick(v == null ? widget.filter.copyWith(clearBrand: true) : widget.filter.copyWith(brandId: v)),
+      ),
+    ];
+  }
+
+  List<Widget> _chips() {
+    final f = widget.filter;
+    return [
+      if (widget.lowCount != null)
+        FilterChip(
+          label: Text('Low stock (${widget.lowCount})'),
+          selected: f.low,
+          selectedColor: C.blush,
+          onSelected: (v) => widget.onChanged(widget.filter.copyWith(low: v)),
+        ),
+      if (widget.outCount != null)
+        FilterChip(
+          label: Text('No stock (${widget.outCount})'),
+          selected: f.out,
+          selectedColor: C.blush,
+          onSelected: (v) => widget.onChanged(widget.filter.copyWith(out: v)),
+        ),
+      if (widget.noCostCount > 0 || f.noCost)
+        FilterChip(
+          label: Text('No cost yet (${widget.noCostCount})'),
+          selected: f.noCost,
+          selectedColor: C.blush,
+          onSelected: (v) => widget.onChanged(widget.filter.copyWith(noCost: v)),
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final f = widget.filter;
+    if (widget.compact) {
+      final on = f.categoryId != null || f.brandId != null || f.animal != null;
+      final chips = _chips();
+      final bar = Row(children: [
+        Expanded(child: _searchBox()),
+        const SizedBox(width: 8),
+        if (on)
+          FilledButton.icon(onPressed: _openFilters, icon: const Icon(Icons.filter_alt), label: const Text('Filters on'))
+        else
+          OutlinedButton.icon(onPressed: _openFilters, icon: const Icon(Icons.filter_alt_outlined), label: const Text('Filter')),
+      ]);
+      if (chips.isEmpty) return bar;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [bar, const SizedBox(height: 8), Wrap(spacing: 8, runSpacing: 8, children: chips)]);
+    }
     return Wrap(
       spacing: 12,
       runSpacing: 12,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 220, maxWidth: 320),
-          child: TextField(
-            controller: _search,
-            decoration: deco('Search name, code or brand', prefix: const Icon(Icons.search)),
-            textInputAction: TextInputAction.search,
-            onChanged: _onSearch,
-          ),
-        ),
-        _drop(
-          label: 'Category',
-          value: f.categoryId,
-          items: [
-            const DropdownMenuItem<String?>(value: null, child: Text('All categories')),
-            for (final c in widget.categories) DropdownMenuItem<String?>(value: c.id, child: Text('${c.name} (${c.productCount})')),
-          ],
-          onSelect: (v) => widget.onChanged(v == null ? widget.filter.copyWith(clearCategory: true) : widget.filter.copyWith(categoryId: v)),
-        ),
-        _drop(
-          label: 'Animal',
-          value: f.animal,
-          items: [
-            const DropdownMenuItem<String?>(value: null, child: Text('All animals')),
-            for (final a in animals) DropdownMenuItem<String?>(value: a, child: Text(animalLabel(a))),
-          ],
-          onSelect: (v) => widget.onChanged(v == null ? widget.filter.copyWith(clearAnimal: true) : widget.filter.copyWith(animal: v)),
-        ),
-        _drop(
-          label: 'Brand',
-          value: f.brandId,
-          items: [
-            const DropdownMenuItem<String?>(value: null, child: Text('All brands')),
-            for (final b in widget.brands) DropdownMenuItem<String?>(value: b.id, child: Text('${b.name} (${b.productCount})')),
-            DropdownMenuItem<String?>(value: noBrand, child: Text('No brand (${widget.noBrandCount})')),
-          ],
-          onSelect: (v) => widget.onChanged(v == null ? widget.filter.copyWith(clearBrand: true) : widget.filter.copyWith(brandId: v)),
-        ),
-        if (widget.lowCount != null)
-          FilterChip(
-            label: Text('Low stock (${widget.lowCount})'),
-            selected: f.low,
-            selectedColor: C.blush,
-            onSelected: (v) => widget.onChanged(widget.filter.copyWith(low: v)),
-          ),
-        if (widget.outCount != null)
-          FilterChip(
-            label: Text('No stock (${widget.outCount})'),
-            selected: f.out,
-            selectedColor: C.blush,
-            onSelected: (v) => widget.onChanged(widget.filter.copyWith(out: v)),
-          ),
-        if (widget.noCostCount > 0 || f.noCost)
-          FilterChip(
-            label: Text('No cost yet (${widget.noCostCount})'),
-            selected: f.noCost,
-            selectedColor: C.blush,
-            onSelected: (v) => widget.onChanged(widget.filter.copyWith(noCost: v)),
-          ),
+        ConstrainedBox(constraints: BoxConstraints(minWidth: 220, maxWidth: context.grow(320)), child: _searchBox()),
+        ..._filters(widget.onChanged),
+        ..._chips(),
         if (!f.isEmpty) ...[
           const StatusChip('Filters on', kind: ChipKind.accent, icon: Icons.filter_alt),
-          TextButton.icon(
-            onPressed: () {
-              _typing?.cancel();
-              _search.clear();
-              widget.onChanged(ProductFilter(includeHidden: widget.filter.includeHidden));
-            },
-            icon: const Icon(Icons.close),
-            label: const Text('Clear'),
-          ),
+          TextButton.icon(onPressed: _clear, icon: const Icon(Icons.close), label: const Text('Clear')),
         ],
       ],
     );
@@ -733,6 +803,6 @@ Future<R?> showFormSheet<R>(BuildContext context, Widget child) => showModalBott
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: 640),
+      constraints: BoxConstraints(maxWidth: context.grow(640)),
       builder: (ctx) => Padding(padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom), child: child),
     );

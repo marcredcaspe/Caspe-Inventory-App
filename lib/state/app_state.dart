@@ -7,6 +7,7 @@ import '../data/catalog_repo.dart';
 import '../data/db.dart';
 import '../data/error_log.dart';
 import '../data/excel_service.dart';
+import '../data/export_service.dart';
 import '../data/expense_repo.dart';
 import '../data/models.dart';
 import '../data/profit_import.dart';
@@ -81,6 +82,8 @@ class AppState extends ChangeNotifier {
     inventoryFilter = ProductFilter(includeHidden: true, low: low, out: out);
     goTab('inventory');
   }
+
+  late final exports = ExportService(db, catalog, excel);
 
   int get cartTotalC => sale.totalC;
 
@@ -319,6 +322,15 @@ class AppState extends ChangeNotifier {
   // ---------------- Settings used in several places ----------------
 
   /// Whether expenses are taken off profit on screen. Off until someone turns it on.
+  /// How big the words are, in percent. It starts a little bigger than normal.
+  int get textSize => (int.tryParse(settings[K.textSize] ?? '') ?? 120).clamp(100, 150).toInt();
+
+  Future<void> setTextSize(int percent) async {
+    settings = {...settings, K.textSize: '$percent'};
+    notifyListeners(); // the change shows at once
+    await settingsRepo.set(K.textSize, '$percent');
+  }
+
   bool get expensesOn => settings[K.expensesOn] == '1';
 
   Future<void> setExpensesOn(bool on) async {

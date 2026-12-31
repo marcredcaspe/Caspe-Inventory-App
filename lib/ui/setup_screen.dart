@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/theme.dart';
 import '../state/app_state.dart';
 import 'widgets.dart';
+import 'text_scale.dart';
 
 /// First launch: the store name and this device's code. No sign-in after this.
 class SetupScreen extends StatefulWidget {
@@ -45,7 +46,7 @@ class _SetupScreenState extends State<SetupScreen> {
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
+              constraints: BoxConstraints(maxWidth: context.grow(480)),
               child: Panel(
                 accentTop: true,
                 padding: const EdgeInsets.all(24),
@@ -65,7 +66,7 @@ class _SetupScreenState extends State<SetupScreen> {
                   const SizedBox(height: 16),
                   FilledButton(
                     onPressed: _busy ? null : _save,
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                    style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(52))),
                     child: const Text('Start using the app'),
                   ),
                 ]),

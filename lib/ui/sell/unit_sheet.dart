@@ -7,6 +7,7 @@ import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../inventory/sack_sheets.dart';
 import '../widgets.dart';
+import '../text_scale.dart';
 
 /// Sell a feed by the whole sack or by the kilo. Both prices are shown side by side.
 Future<void> showUnitSheet(BuildContext context, Product p) {
@@ -156,7 +157,7 @@ class _UnitSheetState extends State<_UnitSheet> {
               icon: const Icon(Icons.remove),
               tooltip: 'One less sack',
             ),
-            SizedBox(width: 64, child: Center(child: Text('$_sacks', style: monoStyle(size: 24, weight: FontWeight.w600)))),
+            SizedBox(width: context.grow(64), child: Center(child: Text('$_sacks', style: monoStyle(size: 24, weight: FontWeight.w600)))),
             IconButton.outlined(onPressed: () => setState(() => _sacks++), icon: const Icon(Icons.add), tooltip: 'One more sack'),
           ])
         else ...[
@@ -214,7 +215,7 @@ class _UnitSheetState extends State<_UnitSheet> {
         const SizedBox(height: 16),
         FilledButton(
           onPressed: canAdd && !_busy ? _add : null,
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+          style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(56))),
           child: Text('Add ${peso(_total)} to the cart'),
         ),
       ]),

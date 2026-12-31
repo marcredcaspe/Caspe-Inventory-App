@@ -9,6 +9,7 @@ import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../widgets.dart';
 import 'waiting_cost_screen.dart';
+import '../text_scale.dart';
 
 /// Add or update products and prices from an Excel file.
 class ImportScreen extends StatefulWidget {
@@ -46,7 +47,7 @@ class _ImportScreenState extends State<ImportScreen> {
   }
 
   Widget _pickCategory(String label, String? value, List<Category> from, ValueChanged<String?> onPick) => SizedBox(
-        width: 280,
+        width: context.grow(280),
         child: DropdownButtonFormField<String?>(
           key: ValueKey('$label-$value-${from.length}'),
           initialValue: from.any((c) => c.id == value) ? value : null,
@@ -127,7 +128,7 @@ class _ImportScreenState extends State<ImportScreen> {
     final toSave = check == null ? 0 : check.count(RowStatus.added, _withStock) + check.count(RowStatus.changed, _withStock);
     final errors = check?.count(RowStatus.error, _withStock) ?? 0;
     return Scaffold(
-      appBar: AppBar(title: const Text('Excel: get or import'), backgroundColor: C.surface),
+      appBar: AppBar(title: const Text('Import products from Excel'), backgroundColor: C.surface),
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.all(20), children: [
           Panel(
@@ -194,7 +195,7 @@ class _ImportScreenState extends State<ImportScreen> {
             const SizedBox(height: 12),
             FilledButton(
               onPressed: toSave == 0 || _busy ? null : _apply,
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+              style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(52))),
               child: Text(toSave == 0 ? 'Nothing to import' : 'Import $toSave product${toSave == 1 ? '' : 's'}'),
             ),
           ],
@@ -216,7 +217,7 @@ class _ImportScreenState extends State<ImportScreen> {
       child: Panel(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(width: 56, child: Text('Row ${r.rowNumber}', style: monoStyle(size: 12, color: C.text2))),
+          SizedBox(width: context.grow(56), child: Text('Row ${r.rowNumber}', style: monoStyle(size: 12, color: C.text2))),
           StatusChip(label, kind: kind),
           const SizedBox(width: 10),
           Expanded(

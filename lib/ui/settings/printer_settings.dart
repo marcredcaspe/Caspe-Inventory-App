@@ -7,6 +7,7 @@ import '../../data/receipt_service.dart';
 import '../../data/settings_repo.dart';
 import '../../state/app_state.dart';
 import '../widgets.dart';
+import '../text_scale.dart';
 
 const _helpSteps = [
   'Check the printer is on and the light is steady, not blinking.',
@@ -114,7 +115,7 @@ class _PrinterSettingsState extends State<PrinterSettings> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
+            constraints: BoxConstraints(maxWidth: context.grow(720)),
             child: ListView(padding: const EdgeInsets.all(20), children: [
               Panel(
                 color: Printer.isSetUp(st) ? C.okBg : C.warnBg,
@@ -208,7 +209,7 @@ class _PrinterSettingsState extends State<PrinterSettings> {
               const SizedBox(height: 8),
               FilledButton.icon(
                 onPressed: !Printer.isSetUp(st) || _busy ? null : _test,
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(52))),
                 icon: _busy
                     ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                     : const Icon(Icons.receipt_long),
@@ -221,7 +222,7 @@ class _PrinterSettingsState extends State<PrinterSettings> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    SizedBox(width: 24, child: Text('${i + 1}.', style: monoStyle(size: 14, color: C.wine900))),
+                    SizedBox(width: context.grow(24), child: Text('${i + 1}.', style: monoStyle(size: 14, color: C.wine900))),
                     Expanded(child: Text(_helpSteps[i])),
                   ]),
                 ),

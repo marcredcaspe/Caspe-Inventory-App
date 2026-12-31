@@ -5,6 +5,7 @@ import 'package:caspe_inventory/data/catalog_repo.dart';
 import 'package:caspe_inventory/data/db.dart';
 import 'package:caspe_inventory/data/excel_service.dart';
 import 'package:caspe_inventory/data/expense_repo.dart';
+import 'package:caspe_inventory/data/export_service.dart';
 import 'package:caspe_inventory/data/models.dart';
 import 'package:caspe_inventory/data/receipt_service.dart';
 import 'package:caspe_inventory/data/report_repo.dart';
@@ -196,6 +197,8 @@ void main() {
     test('the changed price and customer survive a restart', () async {
       final s = AppState(app);
       await s.load();
+      expect(s.textSize, 120);
+      await s.setTextSize(150);
       s.addToCart(await get(syringe), unit: 'piece', qty: 3);
       s.setPrice(s.cart.single, 800);
       s.setCustomer(' Aling Nena ');
@@ -204,6 +207,7 @@ void main() {
       final again = AppState(app);
       await again.load();
       expect((again.cartTotalC, again.sale.discountC, again.sale.customer), (2400, 600, 'Aling Nena'));
+      expect(again.textSize, 150);
     });
 
     test('Excel says what is missing for a box, and reads ml', () async {
@@ -226,6 +230,47 @@ void main() {
       expect((d.isMl, d.boxSize, d.sellUnits.join(',')), (true, 100, 'ml'));
       final again = await excel.check(await excel.template(), 'b.xlsx');
       expect(again.rows.where((r) => r.status != RowStatus.same), isEmpty);
+    });
+
+    test('the sales file adds up and leaves out voided sales', () async {
+      await sell([await line(feed, 'sack', 2, price: 170000), await line(pyristat, 'box', 1)], customer: 'Aling Nena');
+      await sell([await line(feed, 'kilo', 2500), await line(pyristat, 'piece', 3)]);
+      final bad = await sell([await line(syringe, 'piece', 1)]);
+      await sales.voidSale((await sales.sale(bad))!, reason: 'Duplicate sale', userId: user);
+      final out = ExportService(app, catalog, ExcelService(catalog));
+      final [list, items, products, voided] = await out.salesSheets(today, tomorrow);
+      for (final (title, headers, rows) in [list, items, products, voided]) {
+        for (final r in rows) {
+          expect(r.length, headers.length, reason: title);
+        }
+      }
+      final sum = await reports.summary(today, tomorrow);
+      double add((String, List<String>, List<List<Object?>>) sheet, String col, {bool skipLast = false}) {
+        final c = sheet.$2.indexOf(col);
+        final rows = skipLast ? sheet.$3.sublist(0, sheet.$3.length - 1) : sheet.$3;
+        return rows.fold<double>(0, (t, r) => t + ((r[c] as num?) ?? 0));
+      }
+
+      final total = sum.salesC / 100, profit = sum.profitC / 100;
+      expect([add(list, 'Total', skipLast: true), add(items, 'Total'), add(products, 'Total')], [total, total, total]);
+      expect([add(list, 'Profit', skipLast: true), add(items, 'Profit'), add(products, 'Profit')], [profit, profit, profit]);
+      expect(list.$3.last[list.$2.indexOf('Total')], total);
+      expect(voided.$3.single.last, 'Duplicate sale');
+      expect([for (final r in products.$3) '${r[1]} ${r[4]} ${r[5]}'],
+          ['Hog Grower Sack 2', 'Pyristat Box 1', 'Hog Grower Kilo 2.5', 'Pyristat Piece 3']);
+      expect((await out.sales(today, tomorrow)).length, greaterThan(1000));
+    });
+
+    test('the inventory file is worth the same as Reports, and can be imported again', () async {
+      final out = ExportService(app, catalog, ExcelService(catalog));
+      final [sheet, _] = await out.inventorySheets();
+      for (final r in sheet.$3) {
+        expect(r.length, sheet.$2.length);
+      }
+      final worth = (await reports.stockValue(GroupBy.category)).fold<int>(0, (t, r) => t + r.costC);
+      expect(sheet.$3.last[sheet.$2.indexOf('Stock value at cost')], worth / 100);
+      final check = await ExcelService(catalog).check(await out.inventory(), 'inventory.xlsx');
+      expect((check.rows.length, check.rows.every((r) => r.status == RowStatus.same), check.hasStock), (3, true, false));
     });
 
     test('a box can be added from Update prices', () async {

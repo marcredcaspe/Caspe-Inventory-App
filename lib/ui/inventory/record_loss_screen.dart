@@ -8,6 +8,7 @@ import '../../data/stock_repo.dart';
 import '../../state/app_state.dart';
 import '../widgets.dart';
 import 'restock_dialog.dart' show packLabel;
+import '../text_scale.dart';
 
 /// Record stock lost to rats, spills, damage or spoilage. Valued at cost.
 class RecordLossScreen extends StatefulWidget {
@@ -68,7 +69,7 @@ class _RecordLossScreenState extends State<RecordLossScreen> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
+            constraints: BoxConstraints(maxWidth: context.grow(640)),
             child: ListView(padding: const EdgeInsets.all(20), children: [
               Text(p.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: C.wine900)),
               const SizedBox(height: 4),
@@ -144,7 +145,7 @@ class _RecordLossScreenState extends State<RecordLossScreen> {
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: _busy ? null : _save,
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(52))),
                 child: const Text('Record loss'),
               ),
               const SizedBox(height: 8),

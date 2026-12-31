@@ -7,6 +7,7 @@ import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../inventory/restock_dialog.dart' show packLabel;
 import '../widgets.dart';
+import '../text_scale.dart';
 
 /// Sell a medicine by the piece or the box, or by the ml or the bottle.
 Future<void> showPackSheet(BuildContext context, Product p) => showFormSheet<void>(context, _PackSheet(product: p));
@@ -138,7 +139,7 @@ class _PackSheetState extends State<_PackSheet> {
                   Navigator.pop(context);
                 }
               : null,
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+          style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(56))),
           child: Text('Add ${peso(price * _n)} to the cart'),
         ),
       ]),

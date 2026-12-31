@@ -10,6 +10,7 @@ import '../widgets.dart';
 import 'change_price.dart';
 import 'checkout_screen.dart';
 import 'sale_tabs.dart';
+import '../text_scale.dart';
 
 /// The open sales, then the one on screen: its lines, total, and the Charge button.
 class CartPanel extends StatelessWidget {
@@ -76,12 +77,16 @@ class CartPanel extends StatelessWidget {
       }
     }
 
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Padding(padding: EdgeInsets.fromLTRB(20, 20, 20, 0), child: SaleTabs()),
+    return LayoutBuilder(builder: (context, c) {
+      // On a small screen or with double text, the room goes to the items. The button still says the total.
+      final short = c.maxHeight < 300 + context.grow(220), tiny = c.maxHeight < 300 + context.grow(140);
+      final edge = tiny ? 12.0 : 20.0;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(padding: EdgeInsets.fromLTRB(20, edge, 20, 0), child: const SaleTabs()),
       Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 12, 4),
+        padding: EdgeInsets.fromLTRB(20, tiny ? 0 : 8, 12, tiny ? 0 : 4),
         child: SizedBox(
-          height: 48,
+          height: context.grow(48),
           child: Row(children: [
             Expanded(
                 child: Text(s.nameOf(s.sale), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600))),
@@ -158,7 +163,7 @@ class CartPanel extends StatelessWidget {
               ),
       ),
       Container(
-        padding: const EdgeInsets.all(20),
+        padding: EdgeInsets.fromLTRB(20, edge, 20, edge),
         decoration: const BoxDecoration(border: Border(top: BorderSide(color: C.borderSubtle))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (s.sale.discountC > 0)
@@ -166,8 +171,9 @@ class CartPanel extends StatelessWidget {
               const Expanded(child: Text('Discount', style: TextStyle(color: C.ok, fontWeight: FontWeight.w600))),
               Text('-${peso(s.sale.discountC)}', style: monoStyle(size: 15, weight: FontWeight.w600, color: C.ok)),
             ])
-          else if (s.cart.isNotEmpty)
+          else if (s.cart.isNotEmpty && !short)
             const Text('Tap an item to change its price for this sale.', style: TextStyle(fontSize: 13, color: C.text2)),
+          if (!tiny) ...[
           const SizedBox(height: 4),
           Row(children: [
             const Text('Total', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
@@ -175,6 +181,7 @@ class CartPanel extends StatelessWidget {
             Text(peso(s.cartTotalC), style: monoStyle(size: 28, weight: FontWeight.w600, color: C.wine900)),
           ]),
           const SizedBox(height: 12),
+          ],
           FilledButton(
             onPressed: s.cart.isEmpty
                 ? null
@@ -183,11 +190,12 @@ class CartPanel extends StatelessWidget {
                     if (nav.canPop()) nav.pop(); // close the phone cart sheet first
                     nav.push(MaterialPageRoute(builder: (_) => const CheckoutScreen()));
                   },
-            style: FilledButton.styleFrom(backgroundColor: C.rose600, minimumSize: const Size.fromHeight(56)),
+            style: FilledButton.styleFrom(backgroundColor: C.rose600, minimumSize: Size.fromHeight(context.grow(56))),
             child: Text(s.cart.isEmpty ? 'Charge' : 'Charge ${peso(s.cartTotalC)}'),
           ),
         ]),
       ),
-    ]);
+      ]);
+    });
   }
 }

@@ -12,6 +12,7 @@ import 'record_loss_screen.dart';
 import 'restock_dialog.dart';
 import 'sack_sheets.dart';
 import 'sack_trail_screen.dart';
+import '../text_scale.dart';
 
 class _ProductData {
   _ProductData(this.product, this.moves);
@@ -108,7 +109,7 @@ class _ProductScreenState extends State<ProductScreen> {
                   ),
               ]),
               const SizedBox(height: 16),
-              Panel(padding: EdgeInsets.zero, child: Wrap(children: [for (final f in figs) SizedBox(width: 240, child: f)])),
+              Panel(padding: EdgeInsets.zero, child: Wrap(children: [for (final f in figs) SizedBox(width: context.grow(240), child: f)])),
               const SizedBox(height: 16),
               Wrap(spacing: 12, runSpacing: 12, children: [
                 if (p.isSack)
@@ -139,7 +140,7 @@ class _ProductScreenState extends State<ProductScreen> {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        SizedBox(width: 130, child: Text(dateTimeLabel(m.createdAt), style: monoStyle(size: 12, color: C.text2))),
+                        SizedBox(width: context.grow(130), child: Text(dateTimeLabel(m.createdAt), style: monoStyle(size: 12, color: C.text2))),
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(_moveLabels[m.type] ?? m.type, style: const TextStyle(fontWeight: FontWeight.w600)),

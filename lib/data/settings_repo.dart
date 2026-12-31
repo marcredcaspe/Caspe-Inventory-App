@@ -28,6 +28,7 @@ class K {
   static const printerHost = 'printer_host';
   static const printerPort = 'printer_port';
   static const autoPrint = 'auto_print';
+  static const textSize = 'text_scale'; // percent: how big the words are
   static const expensesOn = 'expenses_on'; // 1 takes expenses off profit on screen
   static const lastBackupAt = 'last_backup_at';
   static const lastAutoBackup = 'last_auto_backup';

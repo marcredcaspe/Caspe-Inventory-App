@@ -8,6 +8,7 @@ import '../../data/catalog_repo.dart';
 import '../../data/error_log.dart';
 import '../../state/app_state.dart';
 import '../widgets.dart';
+import '../text_scale.dart';
 
 /// What has to be typed before the inventory is deleted.
 const deletePhrase = 'delete-inventory';
@@ -309,8 +310,8 @@ class _HoldButtonState extends State<HoldButton> with SingleTickerProviderStateM
         child: ClipRRect(
           borderRadius: BorderRadius.circular(8),
           child: SizedBox(
-            width: 200,
-            height: 52,
+            width: context.grow(200),
+            height: context.grow(52),
             child: AnimatedBuilder(
               animation: _c,
               builder: (context, _) {

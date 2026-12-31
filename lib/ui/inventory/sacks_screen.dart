@@ -9,6 +9,7 @@ import '../widgets.dart';
 import 'difference_screen.dart';
 import 'sack_sheets.dart';
 import 'sack_trail_screen.dart';
+import '../text_scale.dart';
 
 class _SacksData {
   _SacksData(this.sacks, this.checkedToday, this.open, this.solved);
@@ -132,7 +133,7 @@ class _SacksScreenState extends State<SacksScreen> {
             };
             return Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 860),
+                constraints: BoxConstraints(maxWidth: context.grow(860)),
                 child: ListView.builder(
                   padding: const EdgeInsets.all(20),
                   itemCount: n + 1,

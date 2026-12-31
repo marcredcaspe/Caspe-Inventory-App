@@ -8,6 +8,7 @@ import '../../state/app_state.dart';
 import '../sell/receipt_screen.dart';
 import '../widgets.dart';
 import 'sack_sheets.dart';
+import '../text_scale.dart';
 
 const _trailLabels = {
   'initial': 'Starting stock',
@@ -50,7 +51,7 @@ class _SackTrailScreenState extends State<SackTrailScreen> {
             final (p, lines) = data;
             return Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 860),
+                constraints: BoxConstraints(maxWidth: context.grow(860)),
                 child: ListView.builder(
                   padding: const EdgeInsets.all(20),
                   itemCount: lines.length + 2,
@@ -84,10 +85,10 @@ class _SackTrailScreenState extends State<SackTrailScreen> {
         if (none)
           emptyState('No kilos have gone in or out yet.', icon: Icons.scale_outlined)
         else
-          const Row(children: [
-            Expanded(child: Text('What happened', style: labelStyle)),
-            SizedBox(width: 90, child: Text('Change', textAlign: TextAlign.right, style: labelStyle)),
-            SizedBox(width: 100, child: Text('Then open', textAlign: TextAlign.right, style: labelStyle)),
+          Row(children: [
+            const Expanded(child: Text('What happened', style: labelStyle)),
+            SizedBox(width: context.grow(90), child: const Text('Change', textAlign: TextAlign.right, style: labelStyle)),
+            SizedBox(width: context.grow(100), child: const Text('Then open', textAlign: TextAlign.right, style: labelStyle)),
           ]),
         const SizedBox(height: 4),
         const Divider(height: 1),
@@ -113,12 +114,12 @@ class _SackTrailScreenState extends State<SackTrailScreen> {
               ]),
             ),
             SizedBox(
-              width: 90,
+              width: context.grow(90),
               child: Text('${l.grams > 0 ? '+' : '-'}${kg(l.grams.abs())}',
                   textAlign: TextAlign.right, style: monoStyle(size: 14, color: l.grams > 0 ? C.ok : C.ink)),
             ),
             SizedBox(
-              width: 100,
+              width: context.grow(100),
               child: Text(kg(l.balanceG),
                   textAlign: TextAlign.right, style: monoStyle(size: 14, weight: FontWeight.w600, color: l.balanceG < 0 ? C.bad : C.ink)),
             ),

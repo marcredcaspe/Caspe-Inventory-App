@@ -8,6 +8,7 @@ import '../../data/sales_repo.dart';
 import '../../state/app_state.dart';
 import '../inventory/sack_sheets.dart';
 import '../widgets.dart';
+import '../text_scale.dart';
 
 /// Correct a sale. The first version stays in the history.
 class FixSaleScreen extends StatefulWidget {
@@ -158,7 +159,7 @@ class _FixSaleScreenState extends State<FixSaleScreen> {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    SizedBox(width: 110, child: Text(peso(_lines[i].qty > 0 ? _lines[i].totalC : 0), textAlign: TextAlign.right, style: monoStyle(weight: FontWeight.w600))),
+                    SizedBox(width: context.grow(110), child: Text(peso(_lines[i].qty > 0 ? _lines[i].totalC : 0), textAlign: TextAlign.right, style: monoStyle(weight: FontWeight.w600))),
                   ]),
                 ]),
               ),
@@ -203,7 +204,7 @@ class _FixSaleScreenState extends State<FixSaleScreen> {
           const SizedBox(height: 16),
           FilledButton.icon(
             onPressed: _busy ? null : _save,
-            style: FilledButton.styleFrom(backgroundColor: C.rose600, minimumSize: const Size.fromHeight(56)),
+            style: FilledButton.styleFrom(backgroundColor: C.rose600, minimumSize: Size.fromHeight(context.grow(56))),
             icon: const Icon(Icons.check),
             label: const Text('Save the fix'),
           ),

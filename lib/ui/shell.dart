@@ -12,6 +12,7 @@ import 'sales/sales_screen.dart';
 import 'sell/sell_screen.dart';
 import 'settings/settings_screen.dart';
 import 'widgets.dart';
+import 'text_scale.dart';
 
 class _Tab {
   const _Tab(this.key, this.label, this.icon);
@@ -90,7 +91,7 @@ class Shell extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     return LayoutBuilder(builder: (context, c) {
-        final wide = c.maxWidth >= 900;
+        final wide = isWide(context, c.maxWidth);
         if (wide) {
           return Scaffold(
             body: SafeArea(
@@ -130,8 +131,9 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final roomy = MediaQuery.sizeOf(context).width >= context.grow(1000);
     return Container(
-      height: 64,
+      height: context.grow(64),
       decoration: const BoxDecoration(color: C.surface, border: Border(bottom: BorderSide(color: C.borderSubtle))),
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Row(children: [
@@ -147,7 +149,7 @@ class _TopBar extends StatelessWidget {
           InkWell(
             onTap: () => s.goTab(t.key),
             child: Container(
-              height: 64,
+              height: context.grow(64),
               padding: const EdgeInsets.symmetric(horizontal: 16),
               alignment: Alignment.center,
               decoration: BoxDecoration(
@@ -161,8 +163,8 @@ class _TopBar extends StatelessWidget {
             ),
           ),
         const Spacer(),
-        if (s.manualMode) const Padding(padding: EdgeInsets.only(right: 12), child: StatusChip('Adding a missed sale', kind: ChipKind.info)),
-        StatusChip('Device ${s.settings[K.deviceCode] ?? 'T1'}', kind: ChipKind.quiet, icon: Icons.tablet_android),
+        if (roomy && s.manualMode) const Padding(padding: EdgeInsets.only(right: 12), child: StatusChip('Adding a missed sale', kind: ChipKind.info)),
+        if (roomy) StatusChip('Device ${s.settings[K.deviceCode] ?? 'T1'}', kind: ChipKind.quiet, icon: Icons.tablet_android),
       ]),
     );
   }

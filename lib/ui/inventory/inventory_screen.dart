@@ -6,6 +6,7 @@ import '../../core/theme.dart';
 import '../../data/catalog_repo.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
+import '../excel_export.dart';
 import '../widgets.dart';
 import 'import_screen.dart';
 import 'prices_screen.dart';
@@ -13,6 +14,7 @@ import 'product_form_screen.dart';
 import 'product_screen.dart';
 import 'sacks_screen.dart';
 import 'waiting_cost_screen.dart';
+import '../text_scale.dart';
 
 /// Products by category and brand, with stock in sacks plus open kilos.
 class InventoryScreen extends StatefulWidget {
@@ -41,7 +43,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
       builder: (context, data) {
         final (fd, products) = data;
         return LayoutBuilder(builder: (context, c) {
-          final wide = c.maxWidth >= 900;
+          final wide = c.maxWidth >= context.grow(840); // seven columns side by side
           // The product count and column names stay in place while the list scrolls.
           final scale = MediaQuery.textScalerOf(context).scale(20) / 20;
           return CustomScrollView(slivers: [
@@ -50,7 +52,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
               sliver: SliverToBoxAdapter(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Row(children: [
-                    const Expanded(child: H1('Inventory')),
+                    const Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: H1('Inventory'))),
                     FilledButton(onPressed: () => _open(const ProductFormScreen()), child: const Text('Add product')),
                     const SizedBox(width: 4),
                     MenuAnchor(
@@ -64,8 +66,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
                         MenuItemButton(leadingIcon: const Icon(Icons.sell_outlined), onPressed: () => _open(const PricesScreen()), child: const Text('Update prices')),
                         MenuItemButton(
                             leadingIcon: const Icon(Icons.hourglass_empty), onPressed: () => _open(const WaitingCostScreen()), child: const Text('Products with no cost yet')),
+                        MenuItemButton(leadingIcon: const Icon(Icons.table_view_outlined), onPressed: () => exportInventory(context), child: const Text('Save inventory to Excel')),
                         MenuItemButton(
-                            leadingIcon: const Icon(Icons.upload_file), onPressed: () => _open(const ImportScreen()), child: const Text('Excel: get or import')),
+                            leadingIcon: const Icon(Icons.upload_file), onPressed: () => _open(const ImportScreen()), child: const Text('Import products from Excel')),
                       ],
                     ),
                   ]),
@@ -78,6 +81,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     noCostCount: fd.noCostCount,
                     lowCount: fd.low,
                     outCount: fd.out,
+                    compact: c.maxHeight < context.grow(620) || c.maxWidth < 600,
                     onChanged: (f) => setState(() => _filter = f),
                   ),
                 ]),
@@ -98,7 +102,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     padding: EdgeInsets.symmetric(horizontal: wide ? 32 : 16),
                     child: Column(children: [
                       SizedBox(
-                        height: 48,
+                        height: context.grow(48),
                         child: Row(children: [
                           Expanded(
                             child: Text('${count(products.length)} product${products.length == 1 ? '' : 's'}',
@@ -142,17 +146,17 @@ class _InventoryScreenState extends State<InventoryScreen> {
     );
   }
 
-  Widget _header() => const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 16),
+  Widget _header() => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Row(children: [
-          Expanded(flex: 4, child: Text('Product', style: labelStyle)),
-          Expanded(flex: 3, child: Text('In stock', style: labelStyle)),
-          Expanded(flex: 2, child: Text('Cost', style: labelStyle)),
-          Expanded(flex: 2, child: Text('Price', style: labelStyle)),
-          Expanded(flex: 2, child: Text('Profit', style: labelStyle)),
-          Expanded(flex: 2, child: Text('Kilo or box', style: labelStyle)),
-          Expanded(flex: 2, child: Text('Its profit', style: labelStyle)),
-          SizedBox(width: 24),
+          const Expanded(flex: 4, child: Text('Product', style: labelStyle)),
+          const Expanded(flex: 3, child: Text('In stock', style: labelStyle)),
+          const Expanded(flex: 2, child: Text('Cost', style: labelStyle)),
+          const Expanded(flex: 2, child: Text('Price', style: labelStyle)),
+          const Expanded(flex: 2, child: Text('Profit', style: labelStyle)),
+          const Expanded(flex: 2, child: Text('Kilo or box', style: labelStyle)),
+          const Expanded(flex: 2, child: Text('Its profit', style: labelStyle)),
+          SizedBox(width: context.grow(24)),
         ]),
       );
 
@@ -172,7 +176,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     TextStyle m([Color c = C.ink]) => monoStyle(size: 14, color: c);
     return Row(children: [
       Expanded(flex: 4, child: _name(p)),
-      Expanded(flex: 3, child: stockStatus(p)),
+      Expanded(flex: 3, child: Padding(padding: const EdgeInsets.only(right: 8), child: Align(alignment: Alignment.centerLeft, child: stockStatus(p)))),
       Expanded(flex: 2, child: p.noCost ? const Align(alignment: Alignment.centerLeft, child: noCostChip) : Text(peso(p.costC), style: m(C.text2))),
       Expanded(flex: 2, child: Text(peso(p.priceC), style: m())),
       Expanded(flex: 2, child: Text(p.noCost ? '' : peso(p.profitPerUnitC), style: m(C.wine900).copyWith(fontWeight: FontWeight.w600))),

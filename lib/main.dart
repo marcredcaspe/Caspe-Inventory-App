@@ -13,6 +13,7 @@ import 'data/update_service.dart';
 import 'state/app_state.dart';
 import 'ui/setup_screen.dart';
 import 'ui/shell.dart';
+import 'ui/text_scale.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,6 +55,7 @@ class CaspeApp extends StatelessWidget {
       title: 'Caspe Inventory',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
+      builder: (context, page) => BiggerText(percent: context.select<AppState, int>((s) => s.textSize), child: page!),
       home: const _Gate(),
     );
   }

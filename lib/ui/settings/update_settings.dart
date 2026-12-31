@@ -5,6 +5,7 @@ import '../../core/theme.dart';
 import '../../core/version.dart';
 import '../../data/update_service.dart';
 import '../widgets.dart';
+import '../text_scale.dart';
 
 /// Installs the downloaded update, asking for Android's permission first if needed.
 Future<void> installUpdate(BuildContext context) async {
@@ -66,7 +67,7 @@ class UpdateSettings extends StatelessWidget {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
+            constraints: BoxConstraints(maxWidth: context.grow(720)),
             child: ListenableBuilder(
               listenable: u,
               builder: (context, _) {

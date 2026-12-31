@@ -9,7 +9,9 @@ import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../inventory/waiting_cost_screen.dart';
 import '../sell/receipt_screen.dart';
+import '../excel_export.dart';
 import '../widgets.dart';
+import '../text_scale.dart';
 
 class _SalesData {
   _SalesData(this.sales, this.summary, this.categories, this.lines);
@@ -150,13 +152,14 @@ class _SalesScreenState extends State<SalesScreen> {
         final edited = d.sales.where((x) => x.edited && !x.isVoided).length;
         final voided = d.sales.where((x) => x.isVoided).length;
         return LayoutBuilder(builder: (context, c) {
-          final wide = c.maxWidth >= 900;
+          final wide = isWide(context, c.maxWidth);
           final top = <Widget>[
             Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
               const H1('Sales'),
               OutlinedButton.icon(onPressed: _pickDay, icon: const Icon(Icons.calendar_today_outlined), label: Text(isToday ? 'Today' : dateLabel(_day))),
               if (!isToday) TextButton(onPressed: () => setState(() => _picked = null), child: const Text('Back to today')),
               OutlinedButton.icon(onPressed: () => _addMissed(s), icon: const Icon(Icons.edit_note), label: const Text('Add a missed sale')),
+              OutlinedButton.icon(onPressed: () => exportSales(context, day: _day), icon: const Icon(Icons.table_view_outlined), label: const Text('Save to Excel')),
             ]),
             const SizedBox(height: 4),
             Text(dateLabel(_day), style: const TextStyle(color: C.text2)),
@@ -184,7 +187,7 @@ class _SalesScreenState extends State<SalesScreen> {
             const SizedBox(height: 12),
             Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
               SizedBox(
-                width: 240,
+                width: context.grow(240),
                 child: DropdownButtonFormField<String?>(
                   key: ValueKey('category-$_categoryId'),
                   initialValue: d.categories.any((x) => x.id == _categoryId) ? _categoryId : null,
@@ -216,24 +219,24 @@ class _SalesScreenState extends State<SalesScreen> {
                 padding: EdgeInsets.zero,
                 child: Wrap(children: [
                   SizedBox(
-                      width: wide ? 320 : 240,
+                      width: context.grow(wide ? 320 : 240),
                       child: Fig(
                           label: _noCost ? 'Sold with no cost yet' : 'Sales in this category',
                           value: peso(d.lines.$1),
                           sub: 'on ${d.sales.where((x) => !x.isVoided).length} receipts',
                           highlight: true)),
-                  if (!_noCost) SizedBox(width: wide ? 260 : 200, child: Fig(label: 'Profit in this category', value: peso(d.lines.$2))),
+                  if (!_noCost) SizedBox(width: context.grow(wide ? 260 : 200), child: Fig(label: 'Profit in this category', value: peso(d.lines.$2))),
                 ]),
               )
             else
               Panel(
               padding: EdgeInsets.zero,
               child: Wrap(children: [
-                SizedBox(width: wide ? 280 : 200, child: Fig(label: 'Sales', value: peso(d.summary.salesC), sub: '${d.summary.receipts} receipts${d.summary.noCostC > 0 ? '\n${peso(d.summary.noCostC)} has no cost yet' : ''}', highlight: true)),
-                SizedBox(width: wide ? 260 : 200, child: Fig(label: 'Profit', value: peso(d.summary.profitC), sub: 'Sack ${peso(d.summary.sackProfitC)} · Retail ${peso(d.summary.retailProfitC)}')),
-                SizedBox(width: wide ? 220 : 200, child: Fig(label: 'Corrections', value: '${edited + voided}', sub: '$edited edited, $voided voided')),
+                SizedBox(width: context.grow(wide ? 280 : 200), child: Fig(label: 'Sales', value: peso(d.summary.salesC), sub: '${d.summary.receipts} receipts${d.summary.noCostC > 0 ? '\n${peso(d.summary.noCostC)} has no cost yet' : ''}', highlight: true)),
+                SizedBox(width: context.grow(wide ? 260 : 200), child: Fig(label: 'Profit', value: peso(d.summary.profitC), sub: 'Sack ${peso(d.summary.sackProfitC)} · Retail ${peso(d.summary.retailProfitC)}')),
+                SizedBox(width: context.grow(wide ? 220 : 200), child: Fig(label: 'Corrections', value: '${edited + voided}', sub: '$edited edited, $voided voided')),
                 SizedBox(
-                    width: wide ? 220 : 200,
+                    width: context.grow(wide ? 220 : 200),
                     child: Fig(label: 'Average sale', value: d.summary.receipts == 0 ? peso(0) : peso(d.summary.salesC ~/ d.summary.receipts), sub: 'per receipt')),
               ]),
             ),
@@ -277,7 +280,7 @@ class _SaleRow extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: Row(children: [
-              SizedBox(width: 72, child: Text(timeLabel(sale.createdAt), style: monoStyle(size: 13, color: C.text2))),
+              SizedBox(width: context.grow(72), child: Text(timeLabel(sale.createdAt), style: monoStyle(size: 13, color: C.text2))),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [

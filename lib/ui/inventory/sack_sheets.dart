@@ -8,6 +8,7 @@ import '../../data/sack_repo.dart';
 import '../../data/stock_repo.dart';
 import '../../state/app_state.dart';
 import '../widgets.dart';
+import '../text_scale.dart';
 
 /// What to do with a gap between the system and the scale.
 class GapChoice {
@@ -237,7 +238,7 @@ class _OpenSackSheetState extends State<_OpenSackSheet> {
             'Add the leftovers to the new sack',
             'Weigh them only if the number looks wrong.',
             extra: SizedBox(
-              width: 120,
+              width: context.grow(120),
               child: TextField(
                 controller: _left,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -261,7 +262,7 @@ class _OpenSackSheetState extends State<_OpenSackSheet> {
         const SizedBox(height: 12),
         FilledButton(
           onPressed: _busy || found == null || found < 0 ? null : _save,
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+          style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(56))),
           child: const Text('Open the sack'),
         ),
       ]),
@@ -335,7 +336,7 @@ class _WeighSheetState extends State<_WeighSheet> {
           onPressed: _busy
               ? null
               : () => found == null || bad ? showProblem(context, 'Type the kilos shown on the scale.') : _save(found, choice),
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+          style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(56))),
           child: const Text('Save the weight'),
         ),
       ]),

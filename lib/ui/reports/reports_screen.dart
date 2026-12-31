@@ -9,11 +9,13 @@ import '../../data/models.dart';
 import '../../data/profit_import.dart';
 import '../../data/report_repo.dart';
 import '../../state/app_state.dart';
+import '../excel_export.dart';
 import '../expenses_screen.dart';
 import '../inventory/sacks_screen.dart';
 import '../inventory/waiting_cost_screen.dart';
 import '../widgets.dart';
 import 'past_profit_screen.dart';
+import '../text_scale.dart';
 
 enum _Period { today, week, month, year, all, custom }
 
@@ -226,7 +228,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       deps: [_period, _custom, _by, _stockBy, _waitingBy, _tab, startOfDay(DateTime.now())],
       load: () => _load(s),
       builder: (context, d) => LayoutBuilder(builder: (context, c) {
-        final wide = c.maxWidth >= 900;
+        final wide = isWide(context, c.maxWidth);
         final last = d.to.subtract(const Duration(hours: 12));
         final side = wide ? 32.0 : 16.0;
         return CustomScrollView(slivers: [
@@ -244,6 +246,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 icon: const Icon(Icons.more_vert),
               ),
               menuChildren: [
+                MenuItemButton(leadingIcon: const Icon(Icons.receipt_long_outlined), onPressed: () => exportSales(context), child: const Text('Save sales to Excel')),
+                MenuItemButton(leadingIcon: const Icon(Icons.inventory_2_outlined), onPressed: () => exportInventory(context), child: const Text('Save inventory to Excel')),
                 MenuItemButton(
                   leadingIcon: const Icon(Icons.upload_file),
                   onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PastProfitScreen())),
@@ -252,7 +256,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 MenuItemButton(
                   leadingIcon: const Icon(Icons.download),
                   onPressed: _exporting ? null : () => _exportLines(s, d),
-                  child: const Text('Export sales and profit data'),
+                  child: const Text('Export profit data (can be imported again)'),
                 ),
                 if (d.tab == _Tab.profit)
                   MenuItemButton(
@@ -577,7 +581,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         final x = days[i];
         return [
           Row(children: [
-            SizedBox(width: 84, child: Text(d.byMonth ? monthLabel(x.day) : shortDate(x.day), style: monoStyle(size: 13, color: C.text2))),
+            SizedBox(width: context.grow(84), child: Text(d.byMonth ? monthLabel(x.day) : shortDate(x.day), style: monoStyle(size: 13, color: C.text2))),
             Expanded(child: LayoutBuilder(builder: (context, c) {
               double w(int v) => maxT <= 0 || v <= 0 ? 0 : c.maxWidth * 0.99 * v / maxT;
               return Row(children: [
@@ -642,7 +646,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         child: Row(children: [
           Expanded(child: Text(label)),
           Text(amount, style: monoStyle(size: 13, color: C.text2)),
-          SizedBox(width: 130, child: Text(value, textAlign: TextAlign.right, style: monoStyle(size: 14, color: color))),
+          SizedBox(width: context.grow(130), child: Text(value, textAlign: TextAlign.right, style: monoStyle(size: 14, color: color))),
         ]),
       );
 

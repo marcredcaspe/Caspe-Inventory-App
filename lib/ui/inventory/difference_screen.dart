@@ -10,6 +10,7 @@ import '../../state/app_state.dart';
 import '../sell/receipt_screen.dart';
 import '../widgets.dart';
 import 'sack_trail_screen.dart';
+import '../text_scale.dart';
 
 class _DiffData {
   _DiffData(this.diff, this.product, this.sold, this.clues, this.steps);
@@ -76,7 +77,7 @@ class DifferenceScreen extends StatelessWidget {
             final oversold = d.expectedG < 0 && d.foundG == 0;
             return Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
+                constraints: BoxConstraints(maxWidth: context.grow(760)),
                 child: ListView(padding: const EdgeInsets.all(20), children: [
                   Text(d.productName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
                   Text(oversold ? '${kg(-d.expectedG)} oversold' : '${kg(d.diffG.abs())} ${short ? 'missing' : 'extra'}',
@@ -162,7 +163,7 @@ class DifferenceScreen extends StatelessWidget {
                         child: Row(children: [
                           Expanded(child: Text(x.receiptNo, style: monoStyle(size: 14, weight: FontWeight.w600, color: C.wine700))),
                           Text(dateTimeLabel(x.at), style: const TextStyle(fontSize: 13, color: C.text2)),
-                          SizedBox(width: 90, child: Text(kg(x.grams), textAlign: TextAlign.right, style: monoStyle(size: 14))),
+                          SizedBox(width: context.grow(90), child: Text(kg(x.grams), textAlign: TextAlign.right, style: monoStyle(size: 14))),
                         ]),
                       ),
                     ),
@@ -247,7 +248,7 @@ class _SolveSheetState extends State<_SolveSheet> {
         const SizedBox(height: 16),
         FilledButton(
           onPressed: bad ? null : () => Navigator.pop(context, (grams, kind == 'loss' ? _reason : null)),
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+          style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(56))),
           child: const Text('Save'),
         ),
       ]),

@@ -8,6 +8,7 @@ import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../widgets.dart';
 import 'waiting_cost_screen.dart';
+import '../text_scale.dart';
 
 class _Edit {
   _Edit(this.p)
@@ -128,7 +129,7 @@ class _PricesScreenState extends State<PricesScreen> {
     final changedCount = rows?.where((r) => r.changed).length ?? 0;
 
     Widget field(TextEditingController c, String label, {bool enabled = true}) => SizedBox(
-          width: 130,
+          width: context.grow(130),
           child: TextField(
             controller: c,
             enabled: enabled,
@@ -212,7 +213,7 @@ class _PricesScreenState extends State<PricesScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                   child: FilledButton(
                     onPressed: changedCount == 0 || _busy ? null : _save,
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                    style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(52))),
                     child: Text(changedCount == 0 ? 'No changes yet' : 'Save $changedCount change${changedCount == 1 ? '' : 's'}'),
                   ),
                 ),

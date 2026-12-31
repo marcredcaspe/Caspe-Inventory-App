@@ -122,6 +122,12 @@ Leave the cost blank when nobody knows it, in the product form or in the Excel f
 - Every sale gets a short number that starts at #1 each day. In Sales, search by product, amount, #number or customer,
   and pick a time, to find a sale to fix or void.
 
+## Text size
+
+Settings, **Text size** makes words, numbers and icons bigger: Normal, Large (10%), Extra large (20%, the starting size) or
+Largest (50%). It is kept on that device. The space around the words stays the same. In the code, a fixed size that holds
+text goes through `context.grow()`, so its box grows with the words.
+
 ## Expenses
 
 Settings, **Expenses** keeps salaries, daily needs, parcels and anything else, with past dates allowed. It starts switched
@@ -130,8 +136,13 @@ already taken out of profit when it is sold.
 
 ## Excel files by category
 
-Inventory, **Excel: get or import** can get one category or all of them. When a file is brought back in, pick
-**Category to import** to save only that part. Reports, **Export sales and profit data** also asks for a category.
+- **Save inventory to Excel** (Inventory or Reports, the three dots) makes a sheet to read, with stock and its value, and a
+  second sheet the app can import again.
+- **Save to Excel** in Sales asks for the dates and makes four sheets: each sale, each item sold, totals by product, and
+  voided sales, which are left out of the others. One file holds up to 40,000 items sold.
+- **Import products from Excel** in Inventory gives the file to fill in, for one category or all of them. When it is brought
+  back in, pick **Category to import** to save only that part.
+- Reports, **Export profit data** makes the file that Import past profit reads.
 A blank cost never erases a cost the app already has.
 
 ## Open sacks: how mistakes are caught
@@ -224,11 +235,13 @@ lib/
   data/excel_service.dart   Excel files: products, prices and stock counts
   data/profit_import.dart   past profit from Excel, with a way to remove an import
   data/update_service.dart  finds, checks and installs new versions on the tablet
+  data/export_service.dart  Excel files of the sales and the inventory
   data/error_log.dart       problems kept in a text file on the device
   data/receipt_service.dart receipt lines, ESC/POS bytes, PDF
   data/printer.dart         sends receipts by Bluetooth (our Kotlin code) or Wi-Fi (network socket)
   state/open_sale.dart      one open sale
   state/app_state.dart      the three open sales, the store's built-in user, and the refresh signal after every save
+  ui/text_scale.dart        the bigger text, and sizes that grow with it
   ui/                       screens: home, sell, sales, inventory, reports, settings
 android/app/src/main/kotlin/com/caspe/caspe_inventory/
   MainActivity.kt           connects the printer channel and saves backups piece by piece
@@ -268,7 +281,7 @@ flutter test
 `open_sales_test.dart` covers the three open sales, including a restart in the middle.
 `duplicates_test.dart` covers repeated names, payments, deliveries and undo, and changing Sack to Piece.
 `packs_test.dart` covers boxes, pieces, ml and bottles.
-`v14_test.dart` covers discounts, finding a sale, stock corrections, low stock, expenses and the move from version 1.1.
+`v14_test.dart` covers discounts, finding a sale, stock corrections, low stock, expenses, the Excel exports and the move from version 1.1.
 `no_cost_test.dart` covers products with no cost yet, and importing one category.
 `delete_inventory_test.dart` covers deleting the inventory, the sales or everything, and the two checks.
 `clues_test.dart` covers the clue finder, the forecast and Excel dates. Run them before every release.

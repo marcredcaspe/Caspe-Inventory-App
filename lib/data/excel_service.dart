@@ -130,6 +130,17 @@ Uint8List _writeBook(List<SheetData> sheets) {
     if (i == 0) book.rename(first, name);
     final sheet = book[name];
     sheet.appendRow([for (final h in headers) xl.TextCellValue(h)]);
+    // A colored first row, and columns wide enough to read without dragging them.
+    final top = xl.CellStyle(bold: true, fontColorHex: xl.ExcelColor.white, backgroundColorHex: xl.ExcelColor.fromHexString('FF4B0F1E'));
+    for (var c = 0; c < headers.length; c++) {
+      sheet.cell(xl.CellIndex.indexByColumnRow(columnIndex: c, rowIndex: 0)).cellStyle = top;
+      var width = headers[c].length;
+      for (final r in rows.take(400)) {
+        final n = c < r.length ? '${r[c] ?? ''}'.length : 0;
+        if (n > width) width = n;
+      }
+      sheet.setColumnWidth(c, (width > 48 ? 48 : width) + 3.0);
+    }
     for (final r in rows) {
       sheet.appendRow([
         for (final v in r)
@@ -169,10 +180,13 @@ class ExcelService {
   /// The template, filled with every current product, so the same file works as a
   /// price list. [withStock] also fills in what is in stock now, for a stock count.
   /// [categoryId] keeps it to one category.
-  Future<Uint8List> template({bool withStock = false, String? categoryId}) async {
+  Future<Uint8List> template({bool withStock = false, String? categoryId}) async =>
+      writeBook([await templateSheet(withStock: withStock, categoryId: categoryId)]);
+
+  Future<SheetData> templateSheet({bool withStock = false, String? categoryId}) async {
     final products = await catalog.products(ProductFilter(categoryId: categoryId));
-    return writeBook([
-      (
+    return (
+
         'Products',
         templateHeaders,
         [
@@ -199,8 +213,7 @@ class ExcelService {
               withStock && p.boxSize != null && p.stockUnits >= 0 ? p.stockUnits ~/ p.boxSize! : '',
             ]
         ]
-      )
-    ]);
+    );
   }
 
   /// Reads a file and checks every row. Nothing is saved here.

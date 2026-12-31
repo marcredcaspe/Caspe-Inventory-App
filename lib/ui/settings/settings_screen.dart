@@ -22,7 +22,9 @@ import '../widgets.dart';
 import 'catalog_settings.dart';
 import 'delete_inventory.dart';
 import 'printer_settings.dart';
+import 'text_size.dart';
 import 'update_settings.dart';
+import '../text_scale.dart';
 
 /// Settings: store, categories and brands, GCash, printer, backup.
 class SettingsScreen extends StatelessWidget {
@@ -43,6 +45,7 @@ class SettingsScreen extends StatelessWidget {
           onTap: () => _open(context, page),
         );
     final tiles = [
+      tile(Icons.format_size, 'Text size', textSizes[s.textSize] ?? '${s.textSize}%', const TextSizeSettings()),
       tile(Icons.storefront_outlined, 'Store and receipt', '${st[K.storeName] ?? ''}, device ${st[K.deviceCode] ?? 'T1'}', const _StoreSettings()),
       tile(Icons.payments_outlined, 'Expenses', s.expensesOn ? 'Taken out of profit' : 'Not taken out of profit', const ExpensesScreen()),
       tile(Icons.scale_outlined, 'Open sack checks', '${s.checksPerDay} a day, ${kg(s.allowanceG)} waste allowed', const _SackSettings()),
@@ -55,13 +58,13 @@ class SettingsScreen extends StatelessWidget {
       tile(Icons.bug_report_outlined, 'Problem log', 'Errors the app ran into, to pass on for fixing', const _ProblemLog()),
     ];
     return LayoutBuilder(builder: (context, c) {
-      return ListView(padding: EdgeInsets.all(c.maxWidth >= 900 ? 32 : 16), children: [
+      return ListView(padding: EdgeInsets.all(isWide(context, c.maxWidth) ? 32 : 16), children: [
         const H1('Settings'),
         const SizedBox(height: 16),
         Align(
           alignment: Alignment.topLeft,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
+            constraints: BoxConstraints(maxWidth: context.grow(760)),
             child: Panel(
               padding: EdgeInsets.zero,
               child: Column(children: [
@@ -74,7 +77,7 @@ class SettingsScreen extends StatelessWidget {
         Align(
           alignment: Alignment.topLeft,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
+            constraints: BoxConstraints(maxWidth: context.grow(760)),
             child: Panel(
               padding: EdgeInsets.zero,
               child: Column(children: [
@@ -113,7 +116,9 @@ class SettingsScreen extends StatelessWidget {
 Scaffold _page(String title, Widget body) => Scaffold(
       appBar: AppBar(title: Text(title), backgroundColor: C.surface),
       body: SafeArea(
-        child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 720), child: body)),
+        child: Builder(
+          builder: (context) => Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: context.grow(720)), child: body)),
+        ),
       ),
     );
 
@@ -173,7 +178,7 @@ class _StoreSettingsState extends State<_StoreSettings> {
           decoration: deco('Device code', helper: 'Starts each receipt number, like T1-000123. Give each tablet or phone its own code.'),
         ),
         const SizedBox(height: 20),
-        FilledButton(onPressed: _save, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)), child: const Text('Save')),
+        FilledButton(onPressed: _save, style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(52))), child: const Text('Save')),
       ]),
     );
   }
@@ -234,7 +239,7 @@ class _SackSettingsState extends State<_SackSettings> {
           decoration: deco('Normal waste per sack, in grams', helper: 'A smaller gap is suggested as serving waste. A bigger one goes to Differences to be traced.'),
         ),
         const SizedBox(height: 20),
-        FilledButton(onPressed: _save, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)), child: const Text('Save')),
+        FilledButton(onPressed: _save, style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(52))), child: const Text('Save')),
       ]),
     );
   }
@@ -346,7 +351,7 @@ class _GcashSettingsState extends State<_GcashSettings> {
         TextField(controller: _number, keyboardType: TextInputType.phone, style: mono, decoration: deco('GCash number')),
         SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Show the QR at checkout'), value: _show, onChanged: (v) => setState(() => _show = v)),
         const SizedBox(height: 12),
-        FilledButton(onPressed: _save, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)), child: const Text('Save')),
+        FilledButton(onPressed: _save, style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(52))), child: const Text('Save')),
       ]),
     );
   }
@@ -450,14 +455,14 @@ class BackupSettings extends StatelessWidget {
         const SizedBox(height: 16),
         FilledButton.icon(
           onPressed: () => _backup(context, s),
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(52))),
           icon: const Icon(Icons.save_alt),
           label: const Text('Save a backup file'),
         ),
         const SizedBox(height: 12),
         OutlinedButton.icon(
           onPressed: () => _restoreFile(context, s),
-          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), foregroundColor: C.bad),
+          style: OutlinedButton.styleFrom(minimumSize: Size.fromHeight(context.grow(52)), foregroundColor: C.bad),
           icon: const Icon(Icons.restore),
           label: const Text('Restore from a backup file'),
         ),

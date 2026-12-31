@@ -15,6 +15,7 @@ import 'sell/sale_tabs.dart';
 import 'settings/settings_screen.dart';
 import 'settings/update_settings.dart';
 import 'widgets.dart';
+import 'text_scale.dart';
 
 class _HomeData {
   _HomeData(this.today, this.month, this.days, this.low, this.lowCount, this.openSacks, this.toCheck, this.differences, this.expensesC);
@@ -67,7 +68,7 @@ class HomeScreen extends StatelessWidget {
         final share = t.profitC <= 0 ? 0.0 : (t.sackProfitC / t.profitC).clamp(0.0, 1.0);
         final greeting = now.hour < 12 ? 'Good morning' : (now.hour < 18 ? 'Good afternoon' : 'Good evening');
         return LayoutBuilder(builder: (context, c) {
-          final wide = c.maxWidth >= 900;
+          final wide = isWide(context, c.maxWidth);
           final figs = [
             Fig(
               label: 'Profit today',
@@ -75,7 +76,7 @@ class HomeScreen extends StatelessWidget {
               sub: 'Sales ${peso(t.salesC)} · ${t.receipts} receipt${t.receipts == 1 ? '' : 's'}\n'
                   '${t.lossesC == 0 ? 'No losses today' : '${peso(t.afterLossesC)} after ${peso(t.lossesC)} in losses'}',
               highlight: true,
-              size: wide ? 56 : 40,
+              size: c.maxWidth >= context.grow(1000) ? 56 : 40,
             ),
             Fig(label: 'From whole sacks', value: peso(t.sackProfitC)),
             Fig(label: 'From retail', value: peso(t.retailProfitC), sub: 'By the kilo or piece'),

@@ -8,6 +8,7 @@ import '../../data/error_log.dart';
 import '../../data/profit_import.dart';
 import '../../state/app_state.dart';
 import '../widgets.dart';
+import '../text_scale.dart';
 
 /// Bring in profit from before the app, so reports and the forecast include it.
 class PastProfitScreen extends StatefulWidget {
@@ -97,7 +98,7 @@ class _PastProfitScreenState extends State<PastProfitScreen> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 860),
+            constraints: BoxConstraints(maxWidth: context.grow(860)),
             child: ListView(padding: const EdgeInsets.all(20), children: [
               const Text('Bring in profit from before you used the app. One row can be a whole day, or one product on one day.', style: TextStyle(color: C.text2)),
               const SizedBox(height: 16),
@@ -123,7 +124,7 @@ class _PastProfitScreenState extends State<PastProfitScreen> {
                 const SizedBox(height: 12),
                 FilledButton(
                   onPressed: check.ready.isEmpty ? null : _apply,
-                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                  style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(52))),
                   child: Text(check.ready.isEmpty ? 'Nothing to import' : 'Import ${count(check.ready.length)} rows'),
                 ),
                 const SizedBox(height: 12),
@@ -159,7 +160,7 @@ class _PastProfitScreenState extends State<PastProfitScreen> {
       padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.borderSubtle))),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(width: 72, child: Text('Row ${r.rowNumber}', style: monoStyle(size: 13, color: C.text2))),
+        SizedBox(width: context.grow(72), child: Text('Row ${r.rowNumber}', style: monoStyle(size: 13, color: C.text2))),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text([if (r.day != null) dateLabel(r.day!), r.label.isEmpty ? 'Whole day' : r.label].join(', '), style: const TextStyle(fontWeight: FontWeight.w600)),

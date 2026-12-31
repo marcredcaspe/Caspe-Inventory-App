@@ -12,6 +12,7 @@ import '../../state/app_state.dart';
 import '../inventory/sack_sheets.dart';
 import '../widgets.dart';
 import 'receipt_screen.dart';
+import '../text_scale.dart';
 
 /// Pay by cash or GCash (store QR plus reference), then complete the sale.
 class CheckoutScreen extends StatefulWidget {
@@ -192,7 +193,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 620),
+            constraints: BoxConstraints(maxWidth: context.grow(620)),
             // The button sits outside the list, so the keyboard never covers it.
             child: Column(children: [
               Expanded(
@@ -256,7 +257,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                 child: FilledButton(
                   onPressed: _busy || s.cart.isEmpty ? null : _complete,
-                  style: FilledButton.styleFrom(backgroundColor: C.rose600, minimumSize: const Size.fromHeight(60)),
+                  style: FilledButton.styleFrom(backgroundColor: C.rose600, minimumSize: Size.fromHeight(context.grow(60))),
                   child: Text('Complete sale of ${peso(total)}', style: const TextStyle(fontSize: 17)),
                 ),
               ),

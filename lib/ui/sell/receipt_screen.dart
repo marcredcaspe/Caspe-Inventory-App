@@ -12,6 +12,7 @@ import '../../state/app_state.dart';
 import '../sales/fix_sale_screen.dart';
 import '../settings/printer_settings.dart';
 import '../widgets.dart';
+import '../text_scale.dart';
 
 class _ReceiptData {
   _ReceiptData(this.sale, this.items, this.today, this.corrections);
@@ -215,7 +216,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                     : !Printer.isSetUp(s.settings)
                         ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrinterSettings()))
                         : () => _print(s, d),
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(52))),
                 icon: _printing
                     ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                     : const Icon(Icons.print_outlined),
@@ -239,7 +240,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                     s.goTab('sell');
                     Navigator.of(context).pop();
                   },
-                  style: FilledButton.styleFrom(backgroundColor: C.rose600, minimumSize: const Size.fromHeight(52)),
+                  style: FilledButton.styleFrom(backgroundColor: C.rose600, minimumSize: Size.fromHeight(context.grow(52))),
                   child: Text('Back to ${s.nameOf(s.longestOpen!)}, ${peso(s.longestOpen!.totalC)}'),
                 ),
                 const SizedBox(height: 8),
@@ -257,7 +258,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                     s.goTab('sell');
                     Navigator.of(context).pop();
                   },
-                  style: FilledButton.styleFrom(backgroundColor: C.rose600, minimumSize: const Size.fromHeight(52)),
+                  style: FilledButton.styleFrom(backgroundColor: C.rose600, minimumSize: Size.fromHeight(context.grow(52))),
                   icon: const Icon(Icons.add),
                   label: const Text('New sale'),
                 )
@@ -293,11 +294,11 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
             ]);
 
             return LayoutBuilder(builder: (context, c) {
-              if (c.maxWidth >= 900) {
+              if (isWide(context, c.maxWidth)) {
                 return SingleChildScrollView(
                   padding: const EdgeInsets.all(32),
                   child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    SizedBox(width: 420, child: preview),
+                    SizedBox(width: context.grow(420), child: preview),
                     const SizedBox(width: 32),
                     Expanded(child: actions),
                   ]),

@@ -9,6 +9,7 @@ import '../../state/app_state.dart';
 import '../widgets.dart';
 import 'product_screen.dart';
 import 'waiting_cost_screen.dart';
+import '../text_scale.dart';
 
 /// Add or edit a product. Category is required; brand is optional.
 class ProductFormScreen extends StatefulWidget {
@@ -292,7 +293,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
             final (cats, brands) = data;
             return Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
+                constraints: BoxConstraints(maxWidth: context.grow(720)),
                 child: ListView(padding: const EdgeInsets.all(20), children: [
                   if (widget.replacing != null) ...[
                     Panel(
@@ -303,7 +304,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                     const SizedBox(height: 16),
                   ],
                   Row(children: [
-                    SizedBox(width: 160, child: TextField(controller: _code, style: mono, decoration: deco('Code'))),
+                    SizedBox(width: context.grow(160), child: TextField(controller: _code, style: mono, decoration: deco('Code'))),
                     const SizedBox(width: 12),
                     Expanded(child: TextField(controller: _name, decoration: deco('Product name'))),
                   ]),
@@ -522,7 +523,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                   const SizedBox(height: 16),
                   FilledButton(
                     onPressed: _busy ? null : _save,
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                    style: FilledButton.styleFrom(minimumSize: Size.fromHeight(context.grow(52))),
                     child: Text(p == null ? 'Add product' : 'Save changes'),
                   ),
                   if (p != null)

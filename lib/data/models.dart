@@ -365,6 +365,9 @@ class SaleItem {
   final int? listPriceC; // the normal price, when this line was discounted
   final int discountC;
 
+  /// The receipt number, when the row was read together with its sale.
+  String receiptOf(Map<String, Object?> r) => r['receipt_no'] as String? ?? '';
+
   /// The quantity as it was sold: boxes, bottles, pieces, ml, sacks or grams.
   int get soldQty => qty ~/ packSize;
 

@@ -64,13 +64,14 @@ ThemeData buildTheme() {
     colorScheme: scheme,
     scaffoldBackgroundColor: C.canvas,
     fontFamily: 'PlexSans',
+    iconTheme: const IconThemeData(color: Colors.black87, applyTextScaling: true), // icons grow with the words
     visualDensity: VisualDensity.standard,
     materialTapTargetSize: MaterialTapTargetSize.padded,
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(48, 48),
         shape: shape,
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        textStyle: const TextStyle(fontFamily: 'PlexSans', fontSize: 15, fontWeight: FontWeight.w600),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -79,14 +80,14 @@ ThemeData buildTheme() {
         shape: shape,
         foregroundColor: C.ink,
         side: const BorderSide(color: C.borderInput),
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        textStyle: const TextStyle(fontFamily: 'PlexSans', fontSize: 15, fontWeight: FontWeight.w600),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         minimumSize: const Size(48, 48),
         foregroundColor: C.wine700,
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        textStyle: const TextStyle(fontFamily: 'PlexSans', fontSize: 15, fontWeight: FontWeight.w600),
       ),
     ),
     dividerColor: C.borderSubtle,

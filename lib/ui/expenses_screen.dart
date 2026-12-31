@@ -7,6 +7,7 @@ import '../data/excel_service.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import 'widgets.dart';
+import 'text_scale.dart';
 
 /// Turns expenses on in Reports and Home. What is typed here is kept either way.
 class ExpenseSwitch extends StatelessWidget {
@@ -83,7 +84,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 820),
+            constraints: BoxConstraints(maxWidth: context.grow(820)),
             child: DataView<List<Expense>>(
               deps: [_month],
               load: () => s.expenses.between(_month, _next),
@@ -208,7 +209,7 @@ class _ExpenseDialogState extends State<_ExpenseDialog> {
       scrollable: true,
       title: Text(e == null ? 'Add an expense' : 'Change this expense'),
       content: SizedBox(
-        width: 480,
+        width: context.grow(480),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const Text('What was it for?', style: TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
